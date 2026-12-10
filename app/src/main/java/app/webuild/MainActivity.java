@@ -63,7 +63,7 @@ public class MainActivity extends Activity {
     private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
     private LinearLayout.LayoutParams lp(){return new LinearLayout.LayoutParams(-1,-2);}
     private TextView text(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));return t;}
-    private TextView label(String s){TextView t=text(s,11,ACCENT,true);LinearLayout.LayoutParams p=lp();p.topMargin=dp(20);p.bottomMargin=dp(8);((LinearLayout)findViewById(android.R.id.content)).getChildCount();return t;}
+    private TextView label(String s){TextView t=text(s,11,ACCENT,true);LinearLayout.LayoutParams p=lp();p.topMargin=dp(20);p.bottomMargin=dp(8);t.setLayoutParams(p);return t;}
     private EditText field(String hint){EditText e=new EditText(this);e.setSingleLine(true);e.setTextSize(14);e.setTextColor(TEXT);e.setHintTextColor(MUTED);e.setHint(hint);e.setPadding(dp(15),dp(11),dp(15),dp(11));GradientDrawable d=new GradientDrawable();d.setColor(SURFACE);d.setCornerRadius(dp(18));e.setBackground(d);LinearLayout.LayoutParams p=lp();p.bottomMargin=dp(10);e.setLayoutParams(p);return e;}
     private Button button(String s){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(14);b.setTextColor(0xFF241A35);b.setTypeface(null,Typeface.BOLD);GradientDrawable d=new GradientDrawable();d.setColor(ACCENT);d.setCornerRadius(dp(24));b.setBackground(d);b.setPadding(dp(18),dp(8),dp(18),dp(8));return b;}
 
