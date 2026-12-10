@@ -18,17 +18,17 @@ import java.io.*;
 import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
-    private static final int REQ_HTML=11, REQ_STORAGE=13;
+    private static final int REQ_HTML=11, REQ_STORAGE=13, REQ_SPLASH=12;
     private static final int BG=0xFF080B08, SURFACE=0xFF111811, TEXT=0xFFDCE8D8, MUTED=0xFF81917F, ACCENT=0xFF9BE28F;
     private EditText url,name,pkg,versionName,versionCode;
-    private Spinner minSdk,targetSdk;
+    private Spinner minSdk,targetSdk,virtualSize,orientation;
     private TextView source,status,buildLog;
     private LinearLayout consoleTabs;
     private final java.util.List<String> logLines=new java.util.ArrayList<>(), problemLines=new java.util.ArrayList<>(), stepLines=new java.util.ArrayList<>();
     private String activeConsoleTab="Log";
     private Button buildButton;
     private ProgressBar buildProgress;
-    private byte[] html;
+    private byte[] html,splashImage;
     private File readyApk;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final int[] apis={26,27,28,29,30,31,32,33,34,35,36};
@@ -61,6 +61,19 @@ public class MainActivity extends Activity {
         root.addView(text("Целевая версия Android",13,MUTED,false));
         targetSdk=spinner();root.addView(targetSdk);
         minSdk.setSelection(0);targetSdk.setSelection(10);
+        root.addView(label("ЭКРАН ПРИЛОЖЕНИЯ"));
+        root.addView(text("Фиксированный виртуальный размер",13,MUTED,false));
+        virtualSize=optionsSpinner(new String[]{"720 × 1280","1080 × 1920","1440 × 2560","1280 × 720","1920 × 1080"});
+        root.addView(virtualSize);
+        root.addView(text("Ориентация",13,MUTED,false));
+        orientation=optionsSpinner(new String[]{"Авто","Портретная","Альбомная"});
+        root.addView(orientation);
+        root.addView(label("ЗАСТАВКА"));
+        Button splashButton=button("Выбрать изображение заставки");
+        root.addView(splashButton);
+        splashButton.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,REQ_SPLASH);});
+        TextView splashInfo=text("Изображение будет показано во время загрузки сайта.",12,MUTED,false);
+        LinearLayout.LayoutParams splashLp=lp();splashLp.bottomMargin=dp(8);root.addView(splashInfo,splashLp);
         minSdk.setOnItemSelectedListener(new SimpleSelection(()->{
             int min=apis[minSdk.getSelectedItemPosition()];
             if(apis[targetSdk.getSelectedItemPosition()]<min)targetSdk.setSelection(minSdk.getSelectedItemPosition());
@@ -92,6 +105,14 @@ public class MainActivity extends Activity {
         public void onItemSelected(AdapterView<?> p,View v,int pos,long id){action.run();}
         public void onNothingSelected(AdapterView<?> p){}
     }
+    private Spinner optionsSpinner(String[] values){
+        Spinner s=new Spinner(this);
+        ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,values);
+        a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        s.setAdapter(a);
+        LinearLayout.LayoutParams p=lp();p.bottomMargin=dp(10);s.setLayoutParams(p);
+        return s;
+    }
     private Spinner spinner(){
         Spinner s=new Spinner(this);ArrayAdapter<String>a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,androidVersions);
         a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);s.setAdapter(a);
@@ -106,6 +127,13 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);if(result!=RESULT_OK||data==null)return;
+        if(request==REQ_SPLASH){
+            try(InputStream in=getContentResolver().openInputStream(data.getData());ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){out.write(b,0,n);if(out.size()>10*1024*1024)throw new IOException("Заставка превышает 10 МБ");}
+                splashImage=out.toByteArray();
+                status.setText("Заставка выбрана · "+splashImage.length+" байт");
+            }catch(Exception e){showError(e);}
+        }
         if(request==REQ_HTML){
             try(InputStream in=getContentResolver().openInputStream(data.getData());ByteArrayOutputStream out=new ByteArrayOutputStream()){
                 byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){out.write(b,0,n);if(out.size()>20*1024*1024)throw new IOException("HTML превышает 20 МБ");}
@@ -125,7 +153,7 @@ public class MainActivity extends Activity {
         if(vc<1){versionCode.setError("Минимум 1");return;}
         if(min>target){status.setText("Target SDK не может быть ниже Minimum SDK");return;}
         if(html==null&&(urlValue.isEmpty()||!urlValue.matches("https://[^\\s]+"))){url.setError("Укажи HTTPS URL или выбери HTML");return;}
-        LocalApkBuilder.Config c=new LocalApkBuilder.Config();c.appName=appName;c.packageName=packageName;c.versionName=ver;c.versionCode=vc;c.minSdk=min;c.targetSdk=target;c.sourceUrl=urlValue;c.html=html==null?null:html.clone();
+        LocalApkBuilder.Config c=new LocalApkBuilder.Config();c.appName=appName;c.packageName=packageName;c.versionName=ver;c.versionCode=vc;c.minSdk=min;c.targetSdk=target;c.sourceUrl=urlValue;c.html=html==null?null:html.clone();c.splashImage=splashImage==null?null:splashImage.clone();String[] dims=virtualSize.getSelectedItem().toString().split(" × ");c.virtualWidth=Integer.parseInt(dims[0].trim());c.virtualHeight=Integer.parseInt(dims[1].trim());c.orientation=orientation.getSelectedItemPosition();
         ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(pkg.getWindowToken(),0);
         logLines.clear();problemLines.clear();stepLines.clear();
         buildLog.setText("");
