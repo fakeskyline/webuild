@@ -19,6 +19,9 @@ public class MainActivity extends Activity {
     private EditText url,name,pkg,versionName,versionCode;
     private Spinner minSdk,targetSdk;
     private TextView source,status,buildLog;
+    private LinearLayout consoleTabs;
+    private final java.util.List<String> logLines=new java.util.ArrayList<>(), problemLines=new java.util.ArrayList<>(), stepLines=new java.util.ArrayList<>();
+    private String activeConsoleTab="Log";
     private Button buildButton;
     private ProgressBar buildProgress;
     private byte[] html;
@@ -67,10 +70,14 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams progressLp=lp();progressLp.topMargin=dp(12);root.addView(buildProgress,progressLp);
         status=text("Сборка выполняется локально. Этапы и вывод компилятора появятся ниже.",12,MUTED,false);
         LinearLayout.LayoutParams st=lp();st.topMargin=dp(14);root.addView(status,st);
-        root.addView(label("ЛОГ СБОРКИ"));
+        root.addView(label("BUILD CONSOLE"));
+        consoleTabs=new LinearLayout(this);consoleTabs.setOrientation(0);
+        addConsoleTab(consoleTabs,"Problems");addConsoleTab(consoleTabs,"Log");addConsoleTab(consoleTabs,"Steps");
+        root.addView(consoleTabs);
         buildLog=text("Ожидание запуска сборки…",12,0xFFC7CBD4,false);
         buildLog.setTypeface(Typeface.MONOSPACE);buildLog.setTextIsSelectable(true);
         buildLog.setPadding(dp(12),dp(12),dp(12),dp(12));
+        buildLog.setMinHeight(dp(180));
         GradientDrawable logBg=new GradientDrawable();logBg.setColor(0xFF090B0F);logBg.setCornerRadius(dp(14));buildLog.setBackground(logBg);
         root.addView(buildLog,lp());
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(root);setContentView(scroll);
@@ -121,13 +128,14 @@ public class MainActivity extends Activity {
         if(html==null&&(urlValue.isEmpty()||!urlValue.matches("https://[^\\s]+"))){url.setError("Укажи HTTPS URL или выбери HTML");return;}
         LocalApkBuilder.Config c=new LocalApkBuilder.Config();c.appName=appName;c.packageName=packageName;c.versionName=ver;c.versionCode=vc;c.minSdk=min;c.targetSdk=target;c.sourceUrl=urlValue;c.html=html==null?null:html.clone();
         ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(pkg.getWindowToken(),0);
+        logLines.clear();problemLines.clear();stepLines.clear();
         buildLog.setText("");
-        appendBuildLog("Запуск локальной сборки для " + c.appName);
+        appendBuildLog("BUILD","INFO","Starting on-device build for " + c.appName);
         buildButton.setEnabled(false);buildButton.setAlpha(0.55f);buildProgress.setVisibility(View.VISIBLE);
         status.setText("Выполняется сборка на устройстве…");
         worker.execute(()->{
             try {
-                File out=new LocalApkBuilder(this).build(c, line -> appendBuildLog(line));
+                File out=new LocalApkBuilder(this).build(c, (task, level, message) -> appendBuildLog(task, level, message));
                 readyApk=out;
                 runOnUiThread(()->{
                     status.setText("APK собран и прошёл проверку · выбери место сохранения");
@@ -144,15 +152,30 @@ public class MainActivity extends Activity {
                 // so it used to escape the worker and terminate the app.
                 if (error instanceof VirtualMachineError) throw (VirtualMachineError) error;
                 if (error instanceof ThreadDeath) throw (ThreadDeath) error;
-                runOnUiThread(()->{buildButton.setEnabled(true);buildButton.setAlpha(1f);buildProgress.setVisibility(View.GONE);appendBuildLog("ОШИБКА: " + error.toString());showError(error);});
+                runOnUiThread(()->{buildButton.setEnabled(true);buildButton.setAlpha(1f);buildProgress.setVisibility(View.GONE);appendBuildLog("BUILD","ERROR",error.toString());showError(error);});
             }
         });
     }
-    private void appendBuildLog(String line) {
+    private void addConsoleTab(LinearLayout row,String title) {
+        Button tab=button(title);tab.setTextSize(12);
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(2),0,dp(2),dp(6));row.addView(tab,p);
+        tab.setOnClickListener(v->{activeConsoleTab=title;renderConsole();});
+    }
+    private void appendBuildLog(String task,String level,String message) {
         runOnUiThread(() -> {
-            if (buildLog == null) return;
-            buildLog.append(line + "\n");
+            String line="["+level+"] "+task+"  "+message;
+            logLines.add(line);
+            if("ERROR".equals(level)||"WARN".equals(level))problemLines.add(line);
+            if(message.startsWith("> Task")||message.startsWith("< "))stepLines.add(line);
+            renderConsole();
         });
+    }
+    private void renderConsole() {
+        if(buildLog==null)return;
+        java.util.List<String> source="Problems".equals(activeConsoleTab)?problemLines:"Steps".equals(activeConsoleTab)?stepLines:logLines;
+        StringBuilder output=new StringBuilder();
+        for(String line:source)output.append(line).append("\n");
+        buildLog.setText(output.length()==0?("Problems".equals(activeConsoleTab)?"No problems.":"Steps".equals(activeConsoleTab)?"Waiting for build…":"Build log is empty."):output.toString());
     }
     private String safe(String s){return s.replaceAll("[^A-Za-z0-9._-]","_");}
     private void showError(Throwable error) {
