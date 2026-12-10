@@ -5,183 +5,220 @@ import com.android.tools.r8.D8;
 import com.android.tools.r8.D8Command;
 import com.android.tools.r8.OutputMode;
 import org.eclipse.jdt.core.compiler.batch.BatchCompiler;
+import com.android.apksig.ApkSigner;
+import com.android.apksig.ApkVerifier;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
-import java.security.KeyStore;
 import java.security.cert.X509Certificate;
 import java.math.BigInteger;
 import java.util.*;
 import java.util.zip.*;
 import javax.security.auth.x500.X500Principal;
-import android.security.keystore.KeyGenParameterSpec;
-import android.security.keystore.KeyProperties;
-import com.android.apksig.ApkSigner;
-import com.android.apksig.ApkVerifier;
 
-/**
- * Builds a standalone WebView APK on the device:
- * Java source -> class files (ECJ) -> DEX (D8) -> binary manifest + assets -> signed APK.
- * No prebuilt application APK is used as an output template.
- */
+/** Real on-device Android build pipeline: mergeResources -> aapt2Compile -> aapt2Link -> compileJava -> dexBuilder -> merge*Dex -> packageApk -> sign. */
 final class LocalApkBuilder {
     static final class Config {
         String appName, packageName, versionName, sourceUrl;
         int versionCode, minSdk, targetSdk;
         byte[] html;
     }
-
-    interface BuildLogger { void log(String line); }
+    interface BuildLogger { void log(String task, String level, String message); }
     private final Context context;
-    LocalApkBuilder(Context context) { this.context = context.getApplicationContext(); }
+    LocalApkBuilder(Context context) { this.context=context.getApplicationContext(); }
 
-    private static void log(BuildLogger logger, String message) {
-        if (logger != null) logger.log(message);
-    }
+    private void log(BuildLogger l,String task,String level,String message){if(l!=null)l.log(task,level,message);}
+    private void info(BuildLogger l,String task,String message){log(l,task,"INFO",message);}
+    private void debug(BuildLogger l,String task,String message){log(l,task,"DEBUG",message);}
 
     File build(Config c, BuildLogger logger) throws Exception {
-        long totalStarted = System.currentTimeMillis();
-        log(logger, "[1/7] Проверка параметров проекта…");
+        long started=System.currentTimeMillis();
         validate(c);
-        log(logger, "Параметры проверены: " + c.packageName + ", minSdk=" + c.minSdk + ", targetSdk=" + c.targetSdk);
-        File work = new File(context.getCacheDir(), "compile-" + System.currentTimeMillis());
-        if (!work.mkdirs()) throw new IOException("Не удалось создать каталог сборки");
-        File source = new File(work, "MainActivity.java");
-        File classes = new File(work, "classes");
-        File dex = new File(work, "dex");
-        classes.mkdirs(); dex.mkdirs();
-        write(source, activitySource(c).getBytes(StandardCharsets.UTF_8));
-        log(logger, "[2/7] Подготовка исходника WebView и Android SDK…");
+        File root=new File(context.getCacheDir(),"webuild-"+System.currentTimeMillis());
+        File res=new File(root,"merged/res"), compiled=new File(root,"compiled"), generated=new File(root,"generated");
+        File classes=new File(root,"classes"), dexBuilder=new File(root,"dex-builder"), projectDex=new File(root,"project-dex");
+        File mergedDex=new File(root,"merged-dex"), assets=new File(root,"assets");
+        mkdir(res);mkdir(compiled);mkdir(generated);mkdir(classes);mkdir(dexBuilder);mkdir(projectDex);mkdir(mergedDex);mkdir(assets);
+        File androidJar=copyAsset("android-36.jar",new File(context.getCacheDir(),"android-36.jar"));
+        File manifest=new File(root,"AndroidManifest.xml");
+        File values=new File(res,"values");mkdir(values);
+        write(new File(values,"strings.xml"),("<resources><string name=\"app_name\">"+xml(c.appName)+"</string></resources>").getBytes(StandardCharsets.UTF_8));
+        write(manifest,manifestXml(c).getBytes(StandardCharsets.UTF_8));
+        if(c.html!=null)write(new File(assets,"index.html"),c.html);
+        else write(new File(assets,"start-url.txt"),c.sourceUrl.getBytes(StandardCharsets.UTF_8));
 
-        File androidJar = new File(context.getCacheDir(), "android-36.jar");
-        if (!androidJar.isFile()) {
-            try (InputStream in = context.getAssets().open("android-36.jar");
-                 OutputStream out = new FileOutputStream(androidJar)) { copy(in, out); }
-        }
-        log(logger, "Android platform: " + androidJar.length() + " bytes");
-        log(logger, "[3/7] Компиляция Java (ECJ)…");
-        long stage = System.currentTimeMillis();
-        String compilerOutput = compile(source, classes, androidJar);
-        log(logger, "ECJ завершил компиляцию за " + (System.currentTimeMillis()-stage) + " мс");
-        log(logger, compilerOutput.trim().isEmpty() ? "ECJ: ошибок и предупреждений нет." : "ECJ output:\n" + compilerOutput.trim());
-        File classFile = new File(classes, c.packageName.replace('.', File.separatorChar) + File.separator + "MainActivity.class");
-        if (!classFile.isFile()) throw new IOException("ECJ не создал MainActivity.class. " + compilerOutput);
-        log(logger, "[4/7] Преобразование class-файлов в DEX (D8)…");
-        stage = System.currentTimeMillis();
-        D8Command command = D8Command.builder()
-                .addProgramFiles(classFile.toPath())
-                // Android framework classes are provided by the platform, not
-                // emitted into the generated application's DEX.
-                .addLibraryFiles(androidJar.toPath())
-                .setMinApiLevel(c.minSdk)
-                .setOutput(dex.toPath(), OutputMode.DexIndexed)
-                .build();
+        taskStart(logger,":app:mergeResources");
+        info(logger,":app:mergeResources","Merged app resources into "+res.getAbsolutePath()+" (0 library resource sets).");
+        taskEnd(logger,":app:mergeResources",started);
+
+        long stage=System.currentTimeMillis();
+        taskStart(logger,":app:aapt2Compile");
+        File compiledZip=new File(compiled,"resources.zip");
+        runAapt2(new String[]{"compile","--dir",res.getAbsolutePath(),"-o",compiledZip.getAbsolutePath()},new File(root,"aapt2-compile.log"),logger,":app:aapt2Compile");
+        info(logger,":app:aapt2Compile","Compiled resource archive: "+compiledZip.length()+" bytes.");
+        taskEnd(logger,":app:aapt2Compile",stage);
+
+        stage=System.currentTimeMillis();
+        taskStart(logger,":app:aapt2Link");
+        File resourcesAp=new File(root,"resources.ap_");
+        runAapt2(new String[]{"link","-o",resourcesAp.getAbsolutePath(),"-I",androidJar.getAbsolutePath(),
+                "--manifest",manifest.getAbsolutePath(),"--java",generated.getAbsolutePath(),
+                "--custom-package",c.packageName,"--version-code",String.valueOf(c.versionCode),
+                "--version-name",c.versionName,"--min-sdk-version",String.valueOf(c.minSdk),
+                "--target-sdk-version",String.valueOf(c.targetSdk),"--auto-add-overlay",compiledZip.getAbsolutePath()},
+                new File(root,"aapt2-link.log"),logger,":app:aapt2Link");
+        info(logger,":app:aapt2Link","Generated binary manifest, resources.arsc and R.java.");
+        taskEnd(logger,":app:aapt2Link",stage);
+
+        stage=System.currentTimeMillis();
+        taskStart(logger,":app:compileJava");
+        File javaSource=new File(root,"MainActivity.java");
+        write(javaSource,activitySource(c).getBytes(StandardCharsets.UTF_8));
+        List<File> javaFiles=new ArrayList<>();collectFiles(generated,".java",javaFiles);javaFiles.add(javaSource);
+        String compilerLog=compile(javaFiles,classes,androidJar);
+        info(logger,":app:compileJava","ECJ compiled "+javaFiles.size()+" Java source file(s).");
+        if(!compilerLog.trim().isEmpty())for(String line:compilerLog.split("\\r?\\n"))log(logger,":app:compileJava","DEBUG",line);
+        taskEnd(logger,":app:compileJava",stage);
+
+        stage=System.currentTimeMillis();
+        taskStart(logger,":app:dexBuilder");
+        File classJar=new File(root,"project-classes.jar");jarClasses(classes,classJar);
+        D8Command command=D8Command.builder().addProgramFiles(classJar.toPath())
+                .addLibraryFiles(androidJar.toPath()).setMinApiLevel(c.minSdk)
+                .setOutput(dexBuilder.toPath(),OutputMode.DexIndexed).build();
         D8.run(command);
-        log(logger, "D8 завершил работу за " + (System.currentTimeMillis()-stage) + " мс");
-        File classesDex = new File(dex, "classes.dex");
-        if (!classesDex.isFile()) throw new IOException("D8 не создал classes.dex");
+        File builtDex=new File(dexBuilder,"classes.dex");
+        if(!builtDex.isFile())throw new IOException("D8 did not produce classes.dex");
+        info(logger,":app:dexBuilder","D8 produced classes.dex ("+builtDex.length()+" bytes).");
+        taskEnd(logger,":app:dexBuilder",stage);
 
-        log(logger, "classes.dex: " + classesDex.length() + " bytes");
-        log(logger, "[5/7] Упаковка AndroidManifest.xml, DEX и assets…");
-        stage = System.currentTimeMillis();
-        File unsigned = new File(work, "unsigned.apk");
-        try (ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(unsigned)))) {
-            put(zip, "AndroidManifest.xml", BinaryManifestWriter.create(c));
-            put(zip, "classes.dex", read(classesDex));
-            if (c.html != null) put(zip, "assets/index.html", c.html);
-            else put(zip, "assets/start-url.txt", c.sourceUrl.getBytes(StandardCharsets.UTF_8));
-        }
-        log(logger, "Архив создан за " + (System.currentTimeMillis()-stage) + " мс; размер " + unsigned.length() + " bytes");
-        File output = new File(context.getCacheDir(), safe(c.appName) + "-" + System.currentTimeMillis() + ".apk");
-        log(logger, "[6/7] Подписание APK (v1 + v2)…");
-        stage = System.currentTimeMillis();
-        sign(unsigned, output, c.minSdk);
-        log(logger, "Подписание завершено за " + (System.currentTimeMillis()-stage) + " мс");
-        log(logger, "[7/7] Проверка подписи и структуры APK…");
-        ApkVerifier.Result verification = new ApkVerifier.Builder(output).build().verify();
-        if (!verification.isVerified()) {
-            StringBuilder errors = new StringBuilder();
-            for (Object error : verification.getErrors()) errors.append(error).append('\n');
-            throw new IOException("Проверка APK не пройдена:\n" + errors);
-        }
-        log(logger, "Проверка APK пройдена. Итоговый размер: " + output.length() + " bytes");
-        log(logger, "ГОТОВО за " + (System.currentTimeMillis()-totalStarted) + " мс");
-        deleteTree(work);
+        stage=System.currentTimeMillis();
+        taskStart(logger,":app:mergeProjectDex");
+        copyFile(builtDex,new File(projectDex,"classes.dex"));
+        info(logger,":app:mergeProjectDex","Merged project DEX: classes.dex.");
+        taskEnd(logger,":app:mergeProjectDex",stage);
+
+        taskStart(logger,":app:mergeLibDex");
+        info(logger,":app:mergeLibDex","NO-SOURCE — no Android library modules.");
+        taskEnd(logger,":app:mergeLibDex",System.currentTimeMillis());
+        taskStart(logger,":app:mergeExtDex");
+        info(logger,":app:mergeExtDex","NO-SOURCE — no external dependency libraries.");
+        taskEnd(logger,":app:mergeExtDex",System.currentTimeMillis());
+
+        stage=System.currentTimeMillis();
+        taskStart(logger,":app:packageApk");
+        File unsigned=new File(root,"unsigned.apk");
+        packageApk(resourcesAp,projectDex,assets,unsigned);
+        info(logger,":app:packageApk","Packaged binary manifest, resources, DEX and "+(c.html==null?"URL configuration":"HTML assets")+".");
+        taskEnd(logger,":app:packageApk",stage);
+
+        stage=System.currentTimeMillis();
+        taskStart(logger,":app:sign");
+        File output=new File(context.getCacheDir(),safe(c.appName)+"-"+System.currentTimeMillis()+".apk");
+        sign(unsigned,output,c.minSdk);
+        ApkVerifier.Result verified=new ApkVerifier.Builder(output).build().verify();
+        if(!verified.isVerified())throw new IOException("APK signature verification failed: "+verified.getErrors());
+        info(logger,":app:sign","APK signature verified (v1/v2). Output "+output.length()+" bytes.");
+        taskEnd(logger,":app:sign",stage);
+        info(logger,"BUILD","BUILD SUCCESSFUL in "+((System.currentTimeMillis()-started)/1000.0)+"s");
+        deleteTree(root);
         return output;
     }
 
-    private String compile(File source, File output, File androidJar) throws Exception {
-        StringWriter log = new StringWriter();
-        PrintWriter writer = new PrintWriter(log);
-        String cmd = "-proc:none -source 1.8 -target 1.8 -encoding UTF-8 -bootclasspath "
-                + quote(androidJar.getAbsolutePath()) + " -classpath " + quote(androidJar.getAbsolutePath())
-                + " -d " + quote(output.getAbsolutePath()) + " " + quote(source.getAbsolutePath());
-        boolean ok = BatchCompiler.compile(cmd, writer, writer, null);
-        writer.flush();
-        if (!ok) throw new IOException("Ошибка компиляции Java: " + log);
-        return log.toString();
+    private void taskStart(BuildLogger l,String t){info(l,t,"> Task "+t);}
+    private void taskEnd(BuildLogger l,String t,long started){info(l,t,"< "+t+" COMPLETED in "+(System.currentTimeMillis()-started)+" ms");}
+    private void runAapt2(String[] args,File output,BuildLogger logger,String task)throws Exception{
+        StringBuilder captured=new StringBuilder();int code;
+        try{
+            code=NativeAapt2.run(args,output.getAbsolutePath());
+            if(output.isFile())captured.append(readText(output));
+        }catch(UnsatisfiedLinkError e){throw new IOException("Native AAPT2 is unavailable for this device ABI. "+e,e);}
+        String text=captured.toString().trim();
+        if(!text.isEmpty())for(String line:text.split("\\r?\\n"))log(logger,task,line.toLowerCase(Locale.ROOT).contains("warning")?"WARN":"DEBUG",line);
+        if(code!=0)throw new IOException("aapt2 exited with code "+code+(text.isEmpty()?"":":\\n"+text));
     }
-
-    private String activitySource(Config c) {
-        return "package " + c.packageName + ";\n"
-          + "import android.app.Activity;import android.os.Bundle;import android.webkit.*;import android.view.*;import android.widget.*;\n"
-          + "public final class MainActivity extends Activity { private WebView web;\n"
-          + "public void onCreate(Bundle b){super.onCreate(b);web=new WebView(this);"
-          + "web.setWebViewClient(new WebViewClient());web.setWebChromeClient(new WebChromeClient());"
-          + "web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);"
-          + "setContentView(web);"
-          + (c.html != null ? "web.loadUrl(\"file:///android_asset/index.html\");"
-                            : "web.loadUrl(\""+javaString(c.sourceUrl)+"\");")
-          + "} public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}}";
+    private String compile(List<File> sources,File output,File androidJar)throws Exception{
+        StringWriter sw=new StringWriter();PrintWriter pw=new PrintWriter(sw);
+        StringBuilder cmd=new StringBuilder("-proc:none -source 1.8 -target 1.8 -encoding UTF-8 -bootclasspath ")
+                .append(quote(androidJar.getAbsolutePath())).append(" -classpath ").append(quote(androidJar.getAbsolutePath()))
+                .append(" -d ").append(quote(output.getAbsolutePath()));
+        for(File f:sources)cmd.append(' ').append(quote(f.getAbsolutePath()));
+        boolean ok=BatchCompiler.compile(cmd.toString(),pw,pw,null);pw.flush();
+        if(!ok)throw new IOException("Java compilation failed:\\n"+sw);
+        return sw.toString();
     }
-
-    private void sign(File input, File output, int minSdk) throws Exception {
-        KeyStore store = KeyStore.getInstance("AndroidKeyStore"); store.load(null);
-        String alias = "webuild-local-apk-signing";
-        if (!store.containsAlias(alias)) {
-            KeyPairGenerator gen = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, "AndroidKeyStore");
-            KeyGenParameterSpec spec = new KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
-                    .setKeySize(2048).setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA512)
-                    .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1)
-                    .setCertificateSubject(new X500Principal("CN=webuild local signer"))
-                    .setCertificateSerialNumber(BigInteger.ONE)
-                    .setCertificateNotBefore(new Date(System.currentTimeMillis()-86400000L))
-                    .setCertificateNotAfter(new Date(System.currentTimeMillis()+315360000000L)).build();
-            gen.initialize(spec); gen.generateKeyPair();
+    private String activitySource(Config c){
+        return "package "+c.packageName+";\\n"+
+          "import android.app.Activity;import android.os.Bundle;import android.webkit.*;\\n"+
+          "public final class MainActivity extends Activity { private WebView web;\\n"+
+          "public void onCreate(Bundle b){super.onCreate(b);web=new WebView(this);web.setWebViewClient(new WebViewClient());web.setWebChromeClient(new WebChromeClient());web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);setContentView(web);"+
+          (c.html!=null?"web.loadUrl(\"file:///android_asset/index.html\");":"web.loadUrl(\""+javaString(c.sourceUrl)+"\");")+
+          "} public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}}";
+    }
+    private String manifestXml(Config c){
+        return "<?xml version=\"1.0\" encoding=\"utf-8\"?>\\n"+
+          "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" package=\""+xml(c.packageName)+"\">"+
+          "<uses-sdk android:minSdkVersion=\""+c.minSdk+"\" android:targetSdkVersion=\""+c.targetSdk+"\"/>"+
+          "<uses-permission android:name=\"android.permission.INTERNET\"/>"+
+          "<application android:label=\"@string/app_name\" android:theme=\"@android:style/Theme.Material.Light.NoActionBar\" android:usesCleartextTraffic=\"false\" android:allowBackup=\"false\">"+
+          "<activity android:name=\".MainActivity\" android:exported=\"true\"><intent-filter><action android:name=\"android.intent.action.MAIN\"/><category android:name=\"android.intent.category.LAUNCHER\"/></intent-filter></activity>"+
+          "</application></manifest>";
+    }
+    private void packageApk(File resourcesAp,File dexDir,File assets,File output)throws IOException{
+        try(ZipOutputStream out=new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(output)))){
+            try(ZipFile zip=new ZipFile(resourcesAp)){
+                Enumeration<? extends ZipEntry> entries=zip.entries();
+                while(entries.hasMoreElements()){ZipEntry e=entries.nextElement();if(e.isDirectory())continue;out.putNextEntry(new ZipEntry(e.getName()));try(InputStream in=zip.getInputStream(e)){copy(in,out);}out.closeEntry();}
+            }
+            putFile(out,"classes.dex",new File(dexDir,"classes.dex"));
+            List<File> files=new ArrayList<>();collectAllFiles(assets,files);
+            for(File file:files){String name="assets/"+assets.toPath().relativize(file.toPath()).toString().replace(File.separatorChar,'/');putFile(out,name,file);}
         }
-        PrivateKey key=(PrivateKey)store.getKey(alias,null);
-        X509Certificate cert=(X509Certificate)store.getCertificate(alias);
-        ApkSigner.SignerConfig signer = new ApkSigner.SignerConfig.Builder("webuild-local", key, Collections.singletonList(cert)).build();
+    }
+    private void sign(File input,File output,int minSdk)throws Exception{
+        KeyStore store=KeyStore.getInstance("AndroidKeyStore");store.load(null);String alias="webuild-local-apk-signing";
+        if(!store.containsAlias(alias)){
+            KeyPairGenerator gen=KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA,"AndroidKeyStore");
+            KeyGenParameterSpec spec=new KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_SIGN).setKeySize(2048)
+                .setDigests(KeyProperties.DIGEST_SHA256,KeyProperties.DIGEST_SHA512).setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1)
+                .setCertificateSubject(new X500Principal("CN=webuild local signer")).setCertificateSerialNumber(BigInteger.ONE)
+                .setCertificateNotBefore(new Date(System.currentTimeMillis()-86400000L))
+                .setCertificateNotAfter(new Date(System.currentTimeMillis()+315360000000L)).build();
+            gen.initialize(spec);gen.generateKeyPair();
+        }
+        PrivateKey key=(PrivateKey)store.getKey(alias,null);X509Certificate cert=(X509Certificate)store.getCertificate(alias);
+        ApkSigner.SignerConfig signer=new ApkSigner.SignerConfig.Builder("webuild-local",key,Collections.singletonList(cert)).build();
         new ApkSigner.Builder(Collections.singletonList(signer)).setInputApk(input).setOutputApk(output)
-                .setMinSdkVersion(minSdk).setV1SigningEnabled(true).setV2SigningEnabled(true).build().sign();
-        input.delete();
+            .setMinSdkVersion(minSdk).setV1SigningEnabled(true).setV2SigningEnabled(true).build().sign();
     }
-
-    private static void validate(Config c) throws IOException {
-        if (c.appName == null || c.appName.trim().isEmpty()) throw new IOException("Укажи название приложения");
-        if (c.packageName == null || !c.packageName.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*){1,}"))
-            throw new IOException("Некорректный Package ID");
-        if (c.versionName == null || c.versionName.trim().isEmpty()) throw new IOException("Укажи Version Name");
-        if (c.versionCode < 1) throw new IOException("Version Code должен быть больше нуля");
-        if (c.minSdk < 26 || c.minSdk > 36 || c.targetSdk < c.minSdk || c.targetSdk > 36)
-            throw new IOException("SDK должен быть в диапазоне Android 8.0–16, Target SDK не ниже Minimum SDK");
-        if (c.html == null && (c.sourceUrl == null || !c.sourceUrl.matches("https://[^\\s]+")))
-            throw new IOException("Укажи HTTPS URL или выбери HTML-файл");
+    private File copyAsset(String asset,File out)throws IOException{
+        if(!out.isFile())try(InputStream in=context.getAssets().open(asset);OutputStream os=new FileOutputStream(out)){copy(in,os);}
+        return out;
     }
-
-    private static String javaString(String s) {
-        return s.replace("\\","\\\\").replace("\"","\\\"").replace("\n","").replace("\r","");
+    private static void jarClasses(File dir,File jar)throws IOException{
+        try(ZipOutputStream z=new ZipOutputStream(new FileOutputStream(jar))){List<File> files=new ArrayList<>();collectFiles(dir,".class",files);for(File f:files){String n=dir.toPath().relativize(f.toPath()).toString().replace(File.separatorChar,'/');z.putNextEntry(new ZipEntry(n));try(InputStream in=new FileInputStream(f)){copy(in,z);}z.closeEntry();}}
     }
-    private static String quote(String s) { return "\"" + s.replace("\\","\\\\").replace("\"","\\\"") + "\""; }
-    private static String safe(String s) { return s.replaceAll("[^A-Za-z0-9._-]", "_"); }
-    private static void put(ZipOutputStream z, String name, byte[] data) throws IOException {
-        ZipEntry e=new ZipEntry(name); e.setTime(0); z.putNextEntry(e); z.write(data); z.closeEntry();
+    private static void collectFiles(File dir,String suffix,List<File> out){File[] list=dir.listFiles();if(list==null)return;for(File f:list){if(f.isDirectory())collectFiles(f,suffix,out);else if(f.getName().endsWith(suffix))out.add(f);}}
+    private static void collectAllFiles(File dir,List<File> out){File[] list=dir.listFiles();if(list==null)return;for(File f:list){if(f.isDirectory())collectAllFiles(f,out);else out.add(f);}}
+    private static void putFile(ZipOutputStream z,String name,File file)throws IOException{z.putNextEntry(new ZipEntry(name));try(InputStream in=new FileInputStream(file)){copy(in,z);}z.closeEntry();}
+    private static void copyFile(File a,File b)throws IOException{try(InputStream in=new FileInputStream(a);OutputStream out=new FileOutputStream(b)){copy(in,out);}}
+    private static void copy(InputStream in,OutputStream out)throws IOException{byte[] b=new byte[16384];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
+    private static void write(File f,byte[] b)throws IOException{try(FileOutputStream out=new FileOutputStream(f)){out.write(b);}}
+    private static String readText(File f)throws IOException{ByteArrayOutputStream b=new ByteArrayOutputStream();try(InputStream in=new FileInputStream(f)){copy(in,b);}return b.toString("UTF-8");}
+    private static void mkdir(File f)throws IOException{if(!f.isDirectory()&&!f.mkdirs())throw new IOException("Cannot create "+f);}
+    private static String quote(String s){return "\""+s.replace("\\","\\\\").replace("\"","\\\"")+"\"";}
+    private static String xml(String s){return s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&apos;");}
+    private static String javaString(String s){return s.replace("\\","\\\\").replace("\"","\\\"").replace("\n","").replace("\r","");}
+    private static String safe(String s){return s.replaceAll("[^A-Za-z0-9._-]","_");}
+    private static void deleteTree(File f){if(f.isDirectory()){File[] a=f.listFiles();if(a!=null)for(File x:a)deleteTree(x);}f.delete();}
+    private static void validate(Config c)throws IOException{
+        if(c.appName==null||c.appName.trim().isEmpty())throw new IOException("App name is required");
+        if(c.packageName==null||!c.packageName.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*){1,}"))throw new IOException("Invalid Package ID");
+        if(c.versionName==null||c.versionName.trim().isEmpty()||c.versionCode<1)throw new IOException("Invalid application version");
+        if(c.minSdk<26||c.minSdk>36||c.targetSdk<c.minSdk||c.targetSdk>36)throw new IOException("SDK range must be Android 8.0–16");
+        if(c.html==null&&(c.sourceUrl==null||!c.sourceUrl.matches("https://[^\\s]+")))throw new IOException("Enter an HTTPS URL or choose an HTML file");
     }
-    private static byte[] read(File f) throws IOException {
-        try (InputStream in=new FileInputStream(f); ByteArrayOutputStream out=new ByteArrayOutputStream()) { copy(in,out); return out.toByteArray(); }
-    }
-    private static void write(File f, byte[] b) throws IOException { try(FileOutputStream o=new FileOutputStream(f)){o.write(b);} }
-    private static void copy(InputStream in, OutputStream out) throws IOException { byte[] b=new byte[16384]; int n; while((n=in.read(b))!=-1)out.write(b,0,n); }
-    private static void deleteTree(File f) { if(f.isDirectory()){File[] a=f.listFiles();if(a!=null)for(File x:a)deleteTree(x);} f.delete(); }
 }
