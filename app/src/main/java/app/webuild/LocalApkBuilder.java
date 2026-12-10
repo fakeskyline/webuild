@@ -139,7 +139,7 @@ final class LocalApkBuilder {
     private void runAapt2(String[] args,File output,BuildLogger logger,String task)throws Exception{
         StringBuilder captured=new StringBuilder();int code;
         try{
-            code=NativeAapt2.run(args,output.getAbsolutePath());
+            code=NativeAapt2.run(context,args,output.getAbsolutePath());
             if(output.isFile())captured.append(readText(output));
         }catch(UnsatisfiedLinkError e){throw new IOException("Native AAPT2 is unavailable for this device ABI. "+e,e);}
         String text=captured.toString().trim();
