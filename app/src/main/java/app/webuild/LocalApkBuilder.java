@@ -1,6 +1,7 @@
 package app.webuild;
 
 import android.content.Context;
+import dev.ide.embedded.NativeAapt2;
 import com.android.tools.r8.D8;
 import com.android.tools.r8.D8Command;
 import com.android.tools.r8.OutputMode;
