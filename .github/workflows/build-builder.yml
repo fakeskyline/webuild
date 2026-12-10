@@ -14,9 +14,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - name: Install embedded Android API
-        run: sdkmanager "platforms;android-36"
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager --install "platforms;android-36"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
