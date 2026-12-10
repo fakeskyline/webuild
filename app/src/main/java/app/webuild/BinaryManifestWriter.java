@@ -56,7 +56,7 @@ final class BinaryManifestWriter {
     }
     private void ns(boolean start,String prefix,int uri) throws IOException {
         int p=s(prefix);
-        node(start?0x0100:0x0101,24,o->{u32(o,NO_INDEX);u32(o,p);u32(o,uri);});
+        node(start?0x0100:0x0101,24,o->{u32(o,p);u32(o,uri);});
     }
     private void start(String name,A... attrs) throws IOException {
         int nameIndex=s(name);
@@ -77,7 +77,7 @@ final class BinaryManifestWriter {
     }
     private void end(String name) throws IOException {
         int n=s(name);
-        node(0x0103,24,o->{u32(o,NO_INDEX);u32(o,NO_INDEX);u32(o,NO_INDEX);u32(o,n);});
+        node(0x0103,24,o->{u32(o,NO_INDEX);u32(o,n);});
     }
     private interface ChunkWriter { void write(ByteArrayOutputStream out) throws IOException; }
     private void node(int type,int size,ChunkWriter writer) throws IOException {
