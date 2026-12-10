@@ -4,6 +4,10 @@ import android.app.*;
 import android.os.*;
 import android.content.*;
 import android.net.Uri;
+import android.content.ContentValues;
+import android.provider.MediaStore;
+import android.os.Environment;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -14,8 +18,8 @@ import java.io.*;
 import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
-    private static final int REQ_HTML=11, REQ_SAVE=12;
-    private static final int BG=0xFF111318, SURFACE=0xFF20242B, TEXT=0xFFE2E2E9, MUTED=0xFFAEB3BE, ACCENT=0xFFD0BCFF;
+    private static final int REQ_HTML=11, REQ_STORAGE=13;
+    private static final int BG=0xFF080B08, SURFACE=0xFF111811, TEXT=0xFFDCE8D8, MUTED=0xFF81917F, ACCENT=0xFF9BE28F;
     private EditText url,name,pkg,versionName,versionCode;
     private Spinner minSdk,targetSdk;
     private TextView source,status,buildLog;
@@ -75,7 +79,7 @@ public class MainActivity extends Activity {
         addConsoleTab(consoleTabs,"Problems");addConsoleTab(consoleTabs,"Log");addConsoleTab(consoleTabs,"Steps");
         root.addView(consoleTabs);
         buildLog=text("Ожидание запуска сборки…",12,0xFFC7CBD4,false);
-        buildLog.setTypeface(Typeface.MONOSPACE);buildLog.setTextIsSelectable(true);
+        buildLog.setTypeface(Typeface.create("monospace",Typeface.NORMAL));buildLog.setTextIsSelectable(true);
         buildLog.setPadding(dp(12),dp(12),dp(12),dp(12));
         buildLog.setMinHeight(dp(180));
         GradientDrawable logBg=new GradientDrawable();logBg.setColor(0xFF090B0F);logBg.setCornerRadius(dp(14));buildLog.setBackground(logBg);
@@ -95,10 +99,10 @@ public class MainActivity extends Activity {
     }
     private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
     private LinearLayout.LayoutParams lp(){return new LinearLayout.LayoutParams(-1,-2);}
-    private TextView text(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));return t;}
-    private TextView label(String s){TextView t=text(s,11,ACCENT,true);LinearLayout.LayoutParams p=lp();p.topMargin=dp(18);p.bottomMargin=dp(8);t.setLayoutParams(p);return t;}
-    private EditText field(String hint){EditText e=new EditText(this);e.setSingleLine(true);e.setTextSize(14);e.setTextColor(TEXT);e.setHintTextColor(MUTED);e.setHint(hint);e.setPadding(dp(15),dp(11),dp(15),dp(11));GradientDrawable d=new GradientDrawable();d.setColor(SURFACE);d.setCornerRadius(dp(18));e.setBackground(d);LinearLayout.LayoutParams p=lp();p.bottomMargin=dp(10);e.setLayoutParams(p);return e;}
-    private Button button(String s){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(14);b.setTextColor(0xFF241A35);b.setTypeface(null,Typeface.BOLD);GradientDrawable d=new GradientDrawable();d.setColor(ACCENT);d.setCornerRadius(dp(24));b.setBackground(d);b.setPadding(dp(18),dp(8),dp(18),dp(8));return b;}
+    private TextView text(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setTypeface(Typeface.create("monospace",bold?Typeface.BOLD:Typeface.NORMAL));return t;}
+    private TextView label(String s){TextView t=text("// "+s,11,ACCENT,true);LinearLayout.LayoutParams p=lp();p.topMargin=dp(18);p.bottomMargin=dp(8);t.setLayoutParams(p);return t;}
+    private EditText field(String hint){EditText e=new EditText(this);e.setTypeface(Typeface.MONOSPACE);e.setSingleLine(true);e.setTextSize(14);e.setTextColor(TEXT);e.setHintTextColor(MUTED);e.setHint(hint);e.setPadding(dp(15),dp(11),dp(15),dp(11));GradientDrawable d=new GradientDrawable();d.setColor(SURFACE);d.setCornerRadius(dp(5));d.setStroke(dp(1),0xFF293729);e.setBackground(d);LinearLayout.LayoutParams p=lp();p.bottomMargin=dp(10);e.setLayoutParams(p);return e;}
+    private Button button(String s){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(14);b.setTextColor(0xFF241A35);b.setTypeface(null,Typeface.BOLD);GradientDrawable d=new GradientDrawable();d.setColor(ACCENT);d.setCornerRadius(dp(5));b.setBackground(d);b.setPadding(dp(18),dp(8),dp(18),dp(8));return b;}
 
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);if(result!=RESULT_OK||data==null)return;
@@ -128,18 +132,21 @@ public class MainActivity extends Activity {
         appendBuildLog("BUILD","INFO","Starting on-device build for " + c.appName);
         buildButton.setEnabled(false);buildButton.setAlpha(0.55f);buildProgress.setVisibility(View.VISIBLE);
         status.setText("Выполняется сборка на устройстве…");
+        if(Build.VERSION.SDK_INT<29 && checkSelfPermission("android.permission.WRITE_EXTERNAL_STORAGE")!=PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{"android.permission.WRITE_EXTERNAL_STORAGE"},REQ_STORAGE);
+            status.setText("Разреши доступ к файлам для сохранения в Downloads.");
+            buildButton.setEnabled(true);buildButton.setAlpha(1f);buildProgress.setVisibility(View.GONE);
+            return;
+        }
         worker.execute(()->{
             try {
                 File out=new LocalApkBuilder(this).build(c, (task, level, message) -> appendBuildLog(task, level, message));
                 readyApk=out;
+                String saved=saveToDownloads(out,safe(appName)+".apk");
                 runOnUiThread(()->{
-                    status.setText("APK собран и прошёл проверку · выбери место сохранения");
+                    status.setText("APK проверен и сохранён: Downloads/"+saved);
+                    appendBuildLog("BUILD","SUCCESS","Saved to Downloads/"+saved);
                     buildButton.setEnabled(true);buildButton.setAlpha(1f);buildProgress.setVisibility(View.GONE);
-                    Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);
-                    i.addCategory(Intent.CATEGORY_OPENABLE);
-                    i.setType("application/vnd.android.package-archive");
-                    i.putExtra(Intent.EXTRA_TITLE,safe(appName)+".apk");
-                    startActivityForResult(i,REQ_SAVE);
                 });
             } catch (Throwable error) {
                 // ECJ on Android can fail during class initialization with a
@@ -150,6 +157,36 @@ public class MainActivity extends Activity {
                 runOnUiThread(()->{buildButton.setEnabled(true);buildButton.setAlpha(1f);buildProgress.setVisibility(View.GONE);appendBuildLog("BUILD","ERROR",error.toString());showError(error);});
             }
         });
+    }
+    private String saveToDownloads(File source,String fileName)throws IOException{
+        if(Build.VERSION.SDK_INT>=29){
+            ContentValues values=new ContentValues();
+            values.put(MediaStore.Downloads.DISPLAY_NAME,fileName);
+            values.put(MediaStore.Downloads.MIME_TYPE,"application/vnd.android.package-archive");
+            values.put(MediaStore.Downloads.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS);
+            values.put(MediaStore.Downloads.IS_PENDING,1);
+            Uri uri=getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
+            if(uri==null)throw new IOException("MediaStore could not create Downloads entry");
+            boolean complete=false;
+            try{
+                try(InputStream in=new FileInputStream(source);OutputStream out=getContentResolver().openOutputStream(uri,"w")){
+                    if(out==null)throw new IOException("Cannot open Downloads output stream");
+                    byte[] buffer=new byte[16384];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);
+                    out.flush();
+                }
+                ContentValues done=new ContentValues();done.put(MediaStore.Downloads.IS_PENDING,0);
+                getContentResolver().update(uri,done,null,null);
+                complete=true;
+                return fileName;
+            }finally{if(!complete)getContentResolver().delete(uri,null,null);}
+        }
+        File directory=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+        if(!directory.exists()&&!directory.mkdirs())throw new IOException("Cannot create Downloads directory");
+        File destination=new File(directory,fileName);
+        try(InputStream in=new FileInputStream(source);OutputStream out=new FileOutputStream(destination)){
+            byte[] buffer=new byte[16384];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);
+        }
+        return fileName;
     }
     private void addConsoleTab(LinearLayout row,String title) {
         Button tab=button(title);tab.setTextSize(12);
