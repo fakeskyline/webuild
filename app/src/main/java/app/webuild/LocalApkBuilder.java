@@ -8,6 +8,8 @@ import com.android.tools.r8.OutputMode;
 import org.eclipse.jdt.core.compiler.batch.BatchCompiler;
 import com.android.apksig.ApkSigner;
 import com.android.apksig.ApkVerifier;
+import com.android.zipflinger.ZipArchive;
+import com.android.zipflinger.BytesSource;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 
@@ -118,7 +120,7 @@ final class LocalApkBuilder {
         taskStart(logger,":app:packageApk");
         File unsigned=new File(root,"unsigned.apk");
         packageApk(resourcesAp,projectDex,assets,unsigned);
-        info(logger,":app:packageApk","Packaged binary manifest, resources, DEX and "+(c.html==null?"URL configuration":"HTML assets")+".");
+        info(logger,":app:packageApk","AAPT2 package extended with classes.dex and "+(c.html==null?"URL configuration":"HTML assets")+"; APK structure verified.");
         taskEnd(logger,":app:packageApk",stage);
 
         stage=System.currentTimeMillis();
@@ -174,15 +176,42 @@ final class LocalApkBuilder {
           "</application></manifest>";
     }
     private void packageApk(File resourcesAp,File dexDir,File assets,File output)throws IOException{
-        try(ZipOutputStream out=new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(output)))){
-            try(ZipFile zip=new ZipFile(resourcesAp)){
-                Enumeration<? extends ZipEntry> entries=zip.entries();
-                while(entries.hasMoreElements()){ZipEntry e=entries.nextElement();if(e.isDirectory())continue;out.putNextEntry(new ZipEntry(e.getName()));try(InputStream in=zip.getInputStream(e)){copy(in,out);}out.closeEntry();}
-            }
-            putFile(out,"classes.dex",new File(dexDir,"classes.dex"));
+        if(!resourcesAp.isFile()||resourcesAp.length()==0)throw new IOException("AAPT2 did not create a resource APK");
+        copyFile(resourcesAp,output);
+        ZipArchive archive=null;
+        try{
+            archive=new ZipArchive(output.getAbsolutePath());
+            File dex=new File(dexDir,"classes.dex");
+            if(!dex.isFile()||dex.length()<8)throw new IOException("classes.dex is missing or empty");
+            archive.add(new BytesSource(dex,"classes.dex",Deflater.BEST_SPEED));
             List<File> files=new ArrayList<>();collectAllFiles(assets,files);
-            for(File file:files){String name="assets/"+assets.toPath().relativize(file.toPath()).toString().replace(File.separatorChar,'/');putFile(out,name,file);}
-        }
+            for(File file:files){
+                String name="assets/"+assets.toPath().relativize(file.toPath()).toString().replace(File.separatorChar,'/');
+                archive.add(new BytesSource(file,name,Deflater.BEST_SPEED));
+            }
+        }catch(Exception e){
+            if(e instanceof IOException)throw (IOException)e;
+            throw new IOException("Could not append DEX and assets to AAPT2 package",e);
+        }finally{if(archive!=null)archive.close();}
+        verifyPackageContents(output);
+    }
+    private void verifyPackageContents(File apk)throws IOException{
+        try(ZipFile zip=new ZipFile(apk)){
+            ZipEntry manifestEntry=zip.getEntry("AndroidManifest.xml");
+            ZipEntry resourcesEntry=zip.getEntry("resources.arsc");
+            ZipEntry dexEntry=zip.getEntry("classes.dex");
+            if(manifestEntry==null||resourcesEntry==null||dexEntry==null)
+                throw new IOException("Invalid APK: AndroidManifest.xml, resources.arsc or classes.dex is missing");
+            try(InputStream in=zip.getInputStream(manifestEntry)){
+                byte[] h=new byte[4];if(in.read(h)!=4||h[0]!=3||h[1]!=0||h[2]!=8||h[3]!=0)
+                    throw new IOException("Invalid APK: manifest is not compiled binary XML");
+            }
+            try(InputStream in=zip.getInputStream(dexEntry)){
+                byte[] h=new byte[8];if(in.read(h)!=8||h[0]!='d'||h[1]!='e'||h[2]!='x'||h[3]!='\\n')
+                    throw new IOException("Invalid APK: classes.dex has an invalid DEX header");
+            }
+            if(apk.length()<8192)throw new IOException("APK is unexpectedly small; refusing to report success");
+        }catch(ZipException e){throw new IOException("Output is not a valid APK ZIP container",e);}
     }
     private void sign(File input,File output,int minSdk)throws Exception{
         KeyStore store=KeyStore.getInstance("AndroidKeyStore");store.load(null);String alias="webuild-local-apk-signing";
