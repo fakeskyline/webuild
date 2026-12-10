@@ -151,7 +151,7 @@ public class MainActivity extends Activity {
     private void appendBuildLog(String line) {
         runOnUiThread(() -> {
             if (buildLog == null) return;
-            buildLog.append(line + "\\n");
+            buildLog.append(line + "\n");
         });
     }
     private String safe(String s){return s.replaceAll("[^A-Za-z0-9._-]","_");}
