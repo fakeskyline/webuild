@@ -161,7 +161,7 @@ final class LocalApkBuilder {
     }
     private String activitySource(Config c){
         return "package "+c.packageName+";\n"+
-          "import android.app.Activity;import android.os.Bundle;import android.webkit.*;import android.widget.*;import android.view.*;import android.graphics.*;import android.content.pm.ActivityInfo;\n"+
+          "import android.app.Activity;import android.os.Bundle;import android.os.Handler;import android.webkit.*;import android.widget.*;import android.view.*;import android.graphics.*;import android.content.pm.ActivityInfo;\n"+
           "public final class MainActivity extends Activity { private WebView web; private FrameLayout root; private View splash;\n"+
           "public void onCreate(Bundle b){super.onCreate(b);setRequestedOrientation("+ (c.orientation==1?"ActivityInfo.SCREEN_ORIENTATION_PORTRAIT":c.orientation==2?"ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE":"ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED") +");"+
           "root=new FrameLayout(this);root.setBackgroundColor(Color.BLACK);web=new WebView(this);web.setBackgroundColor(Color.WHITE);"+
@@ -172,7 +172,7 @@ final class LocalApkBuilder {
           (c.splashImage!=null?"try{ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.CENTER_CROP);image.setImageDrawable(android.graphics.drawable.Drawable.createFromStream(getAssets().open(\"splash.png\"),null));splash=image;root.addView(splash,new FrameLayout.LayoutParams(-1,-1));}catch(Exception ignored){}":"")+
           "TextView mark=new TextView(this){Paint p=new Paint(3);protected void onDraw(Canvas canvas){String t=getText().toString();p.setTypeface(getTypeface());p.setTextSize(getTextSize());p.setTextAlign(Paint.Align.LEFT);float x=getCompoundPaddingLeft(),y=getBaseline();p.setStyle(Paint.Style.STROKE);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeWidth(2.5f*getResources().getDisplayMetrics().density);p.setColor(Color.BLACK);canvas.drawText(t,x,y,p);p.setStyle(Paint.Style.FILL);p.setColor(Color.WHITE);canvas.drawText(t,x,y,p);}};mark.setText(\"webuild\");mark.setTextSize(10);mark.setPadding(0,0,0,0);mark.setIncludeFontPadding(false);FrameLayout.LayoutParams mp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.LEFT);mp.leftMargin=(int)(10*getResources().getDisplayMetrics().density);mp.bottomMargin=(int)(8*getResources().getDisplayMetrics().density);root.addView(mark,mp);"+
           (c.html!=null?"web.loadUrl(\"file:///android_asset/index.html\");":"try{java.io.BufferedReader br=new java.io.BufferedReader(new java.io.InputStreamReader(getAssets().open(\"start-url.txt\")));String u=br.readLine();br.close();web.loadUrl(u);}catch(Exception e){web.loadData(\"Unable to load URL\",\"text/plain\",\"UTF-8\");}")+
-          "} private void hideSplash(){if(splash!=null){root.removeView(splash);splash=null;}}"+
+          "new Handler().postDelayed(()->hideSplash(),12000); } private void hideSplash(){if(splash!=null){root.removeView(splash);splash=null;}}"+
           "public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}}";
     }
     private String manifestXml(Config c){
