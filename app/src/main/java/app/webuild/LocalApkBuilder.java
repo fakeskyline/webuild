@@ -50,7 +50,7 @@ final class LocalApkBuilder {
                  OutputStream out = new FileOutputStream(androidJar)) { copy(in, out); }
         }
         String compilerOutput = compile(source, classes, androidJar);
-        File classFile = new File(classes, "app/generated/site/MainActivity.class");
+        File classFile = new File(classes, c.packageName.replace('.', File.separatorChar) + File.separator + "MainActivity.class");
         if (!classFile.isFile()) throw new IOException("ECJ не создал MainActivity.class. " + compilerOutput);
         D8Command command = D8Command.builder()
                 .addProgramFiles(classFile.toPath())
@@ -87,7 +87,7 @@ final class LocalApkBuilder {
     }
 
     private String activitySource(Config c) {
-        return "package app.generated.site;\n"
+        return "package " + c.packageName + ";\n"
           + "import android.app.Activity;import android.os.Bundle;import android.webkit.*;import android.view.*;import android.widget.*;\n"
           + "public final class MainActivity extends Activity { private WebView web;\n"
           + "public void onCreate(Bundle b){super.onCreate(b);web=new WebView(this);"
