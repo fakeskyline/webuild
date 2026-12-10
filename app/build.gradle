@@ -6,8 +6,8 @@ android {
         applicationId 'app.webuild'
         minSdk 26
         targetSdk 35
-        versionCode 2
-        versionName '2.0'
+        versionCode 3
+        versionName '3.0'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -16,12 +16,18 @@ android {
 }
 dependencies {
     implementation 'com.android.tools.build:apksig:8.7.3'
+    implementation 'com.android.tools:r8:8.7.18'
+    implementation 'org.eclipse.jdt:ecj:3.40.0'
 }
-def templateApk = layout.projectDirectory.file('src/main/assets/site-template.apk')
-tasks.register('prepareSiteTemplate', Copy) {
-    dependsOn ':site-template:assembleDebug'
-    from project(':site-template').layout.buildDirectory.file('outputs/apk/debug/site-template-debug.apk')
-    into templateApk.asFile.parentFile
-    rename { 'site-template.apk' }
+def embeddedPlatform = layout.projectDirectory.file('src/main/assets/android-36.jar')
+tasks.register('prepareEmbeddedPlatform') {
+    doLast {
+        def source = file("${android.sdkDirectory}/platforms/android-36/android.jar")
+        if (!source.isFile()) throw new GradleException("Android API 36 platform is required: " + source)
+        embeddedPlatform.asFile.parentFile.mkdirs()
+        if (!embeddedPlatform.asFile.exists() || embeddedPlatform.asFile.length() != source.length()) {
+            java.nio.file.Files.copy(source.toPath(), embeddedPlatform.asFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
 }
-tasks.named('preBuild').configure { dependsOn 'prepareSiteTemplate' }
+tasks.named('preBuild').configure { dependsOn 'prepareEmbeddedPlatform' }
