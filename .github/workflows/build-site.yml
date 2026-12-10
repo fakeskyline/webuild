@@ -35,12 +35,14 @@ jobs:
       - name: Prepare HTML
         env:
           HTML_B64: ${{ inputs.html_base64 }}
+          SITE_URL: ${{ inputs.site_url }}
         run: |
           if [ -n "$HTML_B64" ]; then
             mkdir -p app/src/main/assets
             printf '%s' "$HTML_B64" | base64 -d > app/src/main/assets/index.html
             echo "LOCAL_HTML=true" >> "$GITHUB_ENV"
           else
+            case "$SITE_URL" in https://*) ;; *) echo "A valid HTTPS URL is required"; exit 1;; esac
             echo "LOCAL_HTML=false" >> "$GITHUB_ENV"
           fi
       - name: Generate WebView app
@@ -48,20 +50,34 @@ jobs:
           APP_NAME: ${{ inputs.app_name }}
           PACKAGE_ID: ${{ inputs.package_id }}
           SITE_URL: ${{ inputs.site_url }}
+          LOCAL_HTML: ${{ inputs.html_base64 != '' }}
         run: |
-          [[ "$PACKAGE_ID" =~ ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*){2,}$ ]] || exit 1
+          [[ "$PACKAGE_ID" =~ ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*){2,}$ ]] || { echo "Invalid package ID"; exit 1; }
           cat > app/src/main/java/app/webuild/MainActivity.java <<'JAVA'
           package app.webuild;
           import android.app.*;import android.os.*;import android.graphics.*;import android.view.*;import android.webkit.*;import android.widget.*;
           public class MainActivity extends Activity {
             WebView web;
-            public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(Color.WHITE);getWindow().setNavigationBarColor(Color.WHITE);getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);FrameLayout root=new FrameLayout(this);web=new WebView(this);web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);web.getSettings().setLoadWithOverviewMode(true);web.getSettings().setUseWideViewPort(true);web.setWebViewClient(new WebViewClient());web.setWebChromeClient(new WebChromeClient());root.addView(web,new FrameLayout.LayoutParams(-1,-1));TextView mark=new TextView(this);mark.setText("webuild");mark.setTextSize(34);mark.setTextColor(Color.WHITE);mark.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));mark.setGravity(Gravity.CENTER);mark.setLetterSpacing(.08f);mark.setBackgroundColor(0xCC202027);root.addView(mark,new FrameLayout.LayoutParams(-1,(int)(68*getResources().getDisplayMetrics().density),Gravity.BOTTOM));setContentView(root);if(Boolean.parseBoolean(System.getenv("LOCAL_HTML")))web.loadUrl("file:///android_asset/index.html");else web.loadUrl(System.getenv("SITE_URL"));}
+            public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(Color.WHITE);getWindow().setNavigationBarColor(Color.WHITE);getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);FrameLayout root=new FrameLayout(this);web=new WebView(this);web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);web.getSettings().setLoadWithOverviewMode(true);web.getSettings().setUseWideViewPort(true);web.setWebViewClient(new WebViewClient());web.setWebChromeClient(new WebChromeClient());root.addView(web,new FrameLayout.LayoutParams(-1,-1));TextView mark=new TextView(this);mark.setText("webuild");mark.setTextSize(34);mark.setTextColor(Color.WHITE);mark.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));mark.setGravity(Gravity.CENTER);mark.setLetterSpacing(.08f);mark.setBackgroundColor(0xCC202027);root.addView(mark,new FrameLayout.LayoutParams(-1,(int)(68*getResources().getDisplayMetrics().density),Gravity.BOTTOM));setContentView(root);if(LOCAL_HTML)web.loadUrl("file:///android_asset/index.html");else web.loadUrl(START_URL);}
+            static final boolean LOCAL_HTML = __LOCAL_HTML__;
+            static final String START_URL = "__SITE_URL__";
             public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}
             protected void onDestroy(){if(web!=null){web.destroy();web=null;}super.onDestroy();}
           }
           JAVA
-          sed -i "s/applicationId 'app.webuild'/applicationId '$PACKAGE_ID'/" app/build.gradle
-          sed -i "s/android:label=\"webuild\"/android:label=\"$APP_NAME\"/" app/src/main/AndroidManifest.xml
+          python3 - <<'PY'
+          import os
+          p='app/src/main/java/app/webuild/MainActivity.java'
+          s=open(p).read().replace('__LOCAL_HTML__', 'true' if os.environ['LOCAL_HTML'].lower() == 'true' else 'false')
+          s=s.replace('__SITE_URL__', os.environ.get('SITE_URL','').replace('\\','\\\\').replace('"','\\"'))
+          open(p,'w').write(s)
+          p='app/src/main/AndroidManifest.xml'
+          s=open(p).read().replace('android:label="webuild"', 'android:label="'+os.environ['APP_NAME'].replace('&','&amp;').replace('"','&quot;')+'"')
+          open(p,'w').write(s)
+          p='app/build.gradle'
+          s=open(p).read().replace("applicationId 'app.webuild'", "applicationId '"+os.environ['PACKAGE_ID']+"'")
+          open(p,'w').write(s)
+          PY
       - name: Build APK
         run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
