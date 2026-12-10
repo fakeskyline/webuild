@@ -18,8 +18,8 @@ final class BinaryManifestWriter {
         int android=w.s(ANDROID);
         w.ns(true,"android",android);
         w.start("manifest", attr(null,"package",c.packageName,TYPE_STRING,0),
-                attr(null,"versionCode",null,TYPE_INT,c.versionCode),
-                attr(null,"versionName",c.versionName,TYPE_STRING,0));
+                attr(ANDROID,"versionCode",null,TYPE_INT,c.versionCode),
+                attr(ANDROID,"versionName",c.versionName,TYPE_STRING,0));
         w.start("uses-sdk", attr(ANDROID,"minSdkVersion",null,TYPE_INT,c.minSdk),
                 attr(ANDROID,"targetSdkVersion",null,TYPE_INT,c.targetSdk));
         w.end("uses-sdk");
@@ -103,7 +103,7 @@ final class BinaryManifestWriter {
         out.write(data.toByteArray());
         return out.toByteArray();
     }
-    private static void len8(ByteArrayOutputStream o,int n){if(n>127){o.write((n>>8)|0x80);o.write(n&255);}else o.write(n);}
+    private static void len8(ByteArrayOutputStream o,int n){if(n>127){o.write((n>>7)|0x80);o.write(n&0x7f);}else o.write(n);}
     private static void u16(ByteArrayOutputStream o,int v){o.write(v&255);o.write((v>>>8)&255);}
     private static void u32(ByteArrayOutputStream o,long v){o.write((int)v&255);o.write((int)(v>>>8)&255);o.write((int)(v>>>16)&255);o.write((int)(v>>>24)&255);}
 }
