@@ -180,7 +180,7 @@ final class LocalApkBuilder {
         copyFile(resourcesAp,output);
         ZipArchive archive=null;
         try{
-            archive=new ZipArchive(output.getAbsolutePath());
+            archive=new ZipArchive(output);
             File dex=new File(dexDir,"classes.dex");
             if(!dex.isFile()||dex.length()<8)throw new IOException("classes.dex is missing or empty");
             archive.add(new BytesSource(dex,"classes.dex",Deflater.BEST_SPEED));
