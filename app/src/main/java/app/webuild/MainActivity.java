@@ -16,7 +16,7 @@ import com.android.apksig.ApkSigner;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
-import java.security.cert.Certificate;
+import java.security.cert.Certificate;\nimport java.security.cert.X509Certificate;
 import java.security.cert.CertificateFactory;
 import java.util.*;
 import java.util.concurrent.*;
@@ -94,14 +94,14 @@ public class MainActivity extends Activity {
             ZipEntry entry;while((entry=zin.getNextEntry())!=null){String n=entry.getName();if(n.equals("META-INF/MANIFEST.MF")||n.startsWith("META-INF/"))continue;
                 ZipEntry ne=new ZipEntry(n);zout.putNextEntry(ne);
                 if(n.equals("AndroidManifest.xml")){byte[] raw=readAll(zin);byte[] changed=BinaryManifest.replace(raw,packageName,appName);zout.write(changed);}
-                else if(n.equals("assets/index.html")){if(page!=null)zout.write(page);else zout.write("<!doctype html><html><head><meta charset=\"utf-8\"></head><body></body></html>".getBytes(StandardCharsets.UTF_8));}
+                else if(n.equals("resources.arsc")){zout.write(BinaryManifest.replaceResourcePackage(readAll(zin),packageName));}\n                else if(n.equals("assets/index.html")){if(page!=null)zout.write(page);else zout.write("<!doctype html><html><head><meta charset=\"utf-8\"></head><body></body></html>".getBytes(StandardCharsets.UTF_8));}
                 else if(n.equals("assets/start-url.txt")){if(page==null)zout.write(site.getBytes(StandardCharsets.UTF_8));}
                 else copy(zin,zout);
                 zout.closeEntry();zin.closeEntry();
             }
         }
         PrivateKey key=KeyFactory.getInstance("RSA").generatePrivate(new java.security.spec.PKCS8EncodedKeySpec(Base64.decode(PRIVATE_KEY,Base64.DEFAULT)));
-        Certificate cert=CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(Base64.decode(CERT,Base64.DEFAULT)));
+        X509Certificate cert=(X509Certificate)CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(Base64.decode(CERT,Base64.DEFAULT)));
         ApkSigner.SignerConfig signer=new ApkSigner.SignerConfig.Builder("webuild-local",key,Collections.singletonList(cert)).build();
         new ApkSigner.Builder(Collections.singletonList(signer)).setInputApk(unsigned).setOutputApk(output).setMinSdkVersion(26).setV1SigningEnabled(true).setV2SigningEnabled(true).build().sign();
         unsigned.delete();template.delete();
