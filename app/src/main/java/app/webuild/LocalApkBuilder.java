@@ -26,8 +26,8 @@ import javax.security.auth.x500.X500Principal;
 final class LocalApkBuilder {
     static final class Config {
         String appName, packageName, versionName, sourceUrl;
-        int versionCode, minSdk, targetSdk;
-        byte[] html;
+        int versionCode, minSdk, targetSdk, virtualWidth=1080, virtualHeight=1920, orientation;
+        byte[] html, splashImage;
     }
     interface BuildLogger { void log(String task, String level, String message); }
     private final Context context;
@@ -52,6 +52,7 @@ final class LocalApkBuilder {
         write(manifest,manifestXml(c).getBytes(StandardCharsets.UTF_8));
         if(c.html!=null)write(new File(assets,"index.html"),c.html);
         else write(new File(assets,"start-url.txt"),c.sourceUrl.getBytes(StandardCharsets.UTF_8));
+        if(c.splashImage!=null)write(new File(assets,"splash.png"),c.splashImage);
 
         taskStart(logger,":app:mergeResources");
         info(logger,":app:mergeResources","Merged app resources into "+res.getAbsolutePath()+" (0 library resource sets).");
@@ -159,12 +160,20 @@ final class LocalApkBuilder {
         return sw.toString();
     }
     private String activitySource(Config c){
-        return "package "+c.packageName+";\n"+
-          "import android.app.Activity;import android.os.Bundle;import android.webkit.*;\n"+
-          "public final class MainActivity extends Activity { private WebView web;\n"+
-          "public void onCreate(Bundle b){super.onCreate(b);web=new WebView(this);web.setWebViewClient(new WebViewClient());web.setWebChromeClient(new WebChromeClient());web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);setContentView(web);"+
-          (c.html!=null?"web.loadUrl(\"file:///android_asset/index.html\");":"web.loadUrl(\""+javaString(c.sourceUrl)+"\");")+
-          "} public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}}";
+        return "package "+c.packageName+";\\n"+
+          "import android.app.Activity;import android.os.Bundle;import android.webkit.*;import android.widget.*;import android.view.*;import android.graphics.*;import android.content.pm.ActivityInfo;\\n"+
+          "public final class MainActivity extends Activity { private WebView web; private FrameLayout root; private View splash;\\n"+
+          "public void onCreate(Bundle b){super.onCreate(b);setRequestedOrientation("+ (c.orientation==1?"ActivityInfo.SCREEN_ORIENTATION_PORTRAIT":c.orientation==2?"ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE":"ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED") +");"+
+          "root=new FrameLayout(this);root.setBackgroundColor(Color.BLACK);web=new WebView(this);web.setBackgroundColor(Color.WHITE);"+
+          "FrameLayout.LayoutParams wp=new FrameLayout.LayoutParams("+c.virtualWidth+","+c.virtualHeight,Gravity.TOP|Gravity.LEFT);root.addView(web,wp);"+
+          "root.getViewTreeObserver().addOnGlobalLayoutListener(()->{int w=root.getWidth(),h=root.getHeight();if(w>0&&h>0){float scale=Math.min((float)w/"+c.virtualWidth+",(float)h/"+c.virtualHeight+");web.setPivotX(0);web.setPivotY(0);web.setScaleX(scale);web.setScaleY(scale);web.setTranslationX((w-"+c.virtualWidth+"*scale)/2f);web.setTranslationY((h-"+c.virtualHeight+"*scale)/2f);}});"+
+          "web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);web.getSettings().setUseWideViewPort(true);web.getSettings().setLoadWithOverviewMode(false);"+
+          "web.setWebChromeClient(new WebChromeClient());web.setWebViewClient(new WebViewClient(){public void onPageFinished(WebView v,String u){hideSplash();}public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){hideSplash();}});setContentView(root);"+
+          (c.splashImage!=null?"try{ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.CENTER_CROP);image.setImageDrawable(android.graphics.drawable.Drawable.createFromStream(getAssets().open(\\\"splash.png\\\"),null));splash=image;root.addView(splash,new FrameLayout.LayoutParams(-1,-1));}catch(Exception ignored){}":"")+
+          "TextView mark=new TextView(this){Paint p=new Paint(3);protected void onDraw(Canvas canvas){String t=getText().toString();p.setTypeface(getTypeface());p.setTextSize(getTextSize());p.setTextAlign(Paint.Align.LEFT);float x=getCompoundPaddingLeft(),y=getBaseline();p.setStyle(Paint.Style.STROKE);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeWidth(2.5f*getResources().getDisplayMetrics().density);p.setColor(Color.BLACK);canvas.drawText(t,x,y,p);p.setStyle(Paint.Style.FILL);p.setColor(Color.WHITE);canvas.drawText(t,x,y,p);}};mark.setText(\\\"webuild\\\");mark.setTextSize(10);mark.setPadding(0,0,0,0);mark.setIncludeFontPadding(false);FrameLayout.LayoutParams mp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.LEFT);mp.leftMargin=(int)(10*getResources().getDisplayMetrics().density);mp.bottomMargin=(int)(8*getResources().getDisplayMetrics().density);root.addView(mark,mp);"+
+          (c.html!=null?"web.loadUrl(\\\"file:///android_asset/index.html\\\");":"try{java.io.BufferedReader br=new java.io.BufferedReader(new java.io.InputStreamReader(getAssets().open(\\\"start-url.txt\\\")));String u=br.readLine();br.close();web.loadUrl(u);}catch(Exception e){web.loadData(\\\"Unable to load URL\\\",\\\"text/plain\\\",\\\"UTF-8\\\");}")+
+          "} private void hideSplash(){if(splash!=null){root.removeView(splash);splash=null;}}"+
+          "public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}}";
     }
     private String manifestXml(Config c){
         return "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"+
@@ -255,6 +264,8 @@ final class LocalApkBuilder {
         if(c.packageName==null||!c.packageName.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*){1,}"))throw new IOException("Invalid Package ID");
         if(c.versionName==null||c.versionName.trim().isEmpty()||c.versionCode<1)throw new IOException("Invalid application version");
         if(c.minSdk<26||c.minSdk>36||c.targetSdk<c.minSdk||c.targetSdk>36)throw new IOException("SDK range must be Android 8.0–16");
+        if(c.virtualWidth<320||c.virtualHeight<320||c.virtualWidth>4096||c.virtualHeight>4096)throw new IOException("Invalid virtual display size");
+        if(c.orientation<0||c.orientation>2)throw new IOException("Invalid screen orientation");
         if(c.html==null&&(c.sourceUrl==null||!c.sourceUrl.matches("https://[^\\s]+")))throw new IOException("Enter an HTTPS URL or choose an HTML file");
     }
 }
