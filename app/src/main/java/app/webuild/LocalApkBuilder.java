@@ -64,7 +64,7 @@ final class LocalApkBuilder {
         long stage = System.currentTimeMillis();
         String compilerOutput = compile(source, classes, androidJar);
         log(logger, "ECJ завершил компиляцию за " + (System.currentTimeMillis()-stage) + " мс");
-        log(logger, compilerOutput.trim().isEmpty() ? "ECJ: ошибок и предупреждений нет." : "ECJ output:\\n" + compilerOutput.trim());
+        log(logger, compilerOutput.trim().isEmpty() ? "ECJ: ошибок и предупреждений нет." : "ECJ output:\n" + compilerOutput.trim());
         File classFile = new File(classes, c.packageName.replace('.', File.separatorChar) + File.separator + "MainActivity.class");
         if (!classFile.isFile()) throw new IOException("ECJ не создал MainActivity.class. " + compilerOutput);
         log(logger, "[4/7] Преобразование class-файлов в DEX (D8)…");
@@ -102,8 +102,8 @@ final class LocalApkBuilder {
         ApkVerifier.Result verification = new ApkVerifier.Builder(output).build().verify();
         if (!verification.isVerified()) {
             StringBuilder errors = new StringBuilder();
-            for (Object error : verification.getErrors()) errors.append(error).append('\\n');
-            throw new IOException("Проверка APK не пройдена:\\n" + errors);
+            for (Object error : verification.getErrors()) errors.append(error).append('\n');
+            throw new IOException("Проверка APK не пройдена:\n" + errors);
         }
         log(logger, "Проверка APK пройдена. Итоговый размер: " + output.length() + " bytes");
         log(logger, "ГОТОВО за " + (System.currentTimeMillis()-totalStarted) + " мс");
