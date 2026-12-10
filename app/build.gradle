@@ -16,7 +16,6 @@ android {
 }
 dependencies {
     implementation 'com.android.tools.build:apksig:8.7.3'
-    implementation 'com.android.tools:r8:8.9.35'
     implementation 'org.eclipse.jdt:ecj:3.38.0'
 }
 def embeddedPlatform = layout.projectDirectory.file('src/main/assets/android-36.jar')
