@@ -158,7 +158,7 @@ final class LocalApkBuilder {
     private String activitySource(Config c){
         return "package "+c.packageName+";\n"+
           "import android.app.Activity;import android.os.Bundle;import android.webkit.*;\n"+
-          "public final class MainActivity extends Activity { private WebView web;\\n"+
+          "public final class MainActivity extends Activity { private WebView web;\n"+
           "public void onCreate(Bundle b){super.onCreate(b);web=new WebView(this);web.setWebViewClient(new WebViewClient());web.setWebChromeClient(new WebChromeClient());web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);setContentView(web);"+
           (c.html!=null?"web.loadUrl(\"file:///android_asset/index.html\");":"web.loadUrl(\""+javaString(c.sourceUrl)+"\");")+
           "} public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}}";
