@@ -18,6 +18,7 @@ import javax.security.auth.x500.X500Principal;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import com.android.apksig.ApkSigner;
+import com.android.apksig.ApkVerifier;
 
 /**
  * Builds a standalone WebView APK on the device:
@@ -31,11 +32,19 @@ final class LocalApkBuilder {
         byte[] html;
     }
 
+    interface BuildLogger { void log(String line); }
     private final Context context;
     LocalApkBuilder(Context context) { this.context = context.getApplicationContext(); }
 
-    File build(Config c) throws Exception {
+    private static void log(BuildLogger logger, String message) {
+        if (logger != null) logger.log(message);
+    }
+
+    File build(Config c, BuildLogger logger) throws Exception {
+        long totalStarted = System.currentTimeMillis();
+        log(logger, "[1/7] Проверка параметров проекта…");
         validate(c);
+        log(logger, "Параметры проверены: " + c.packageName + ", minSdk=" + c.minSdk + ", targetSdk=" + c.targetSdk);
         File work = new File(context.getCacheDir(), "compile-" + System.currentTimeMillis());
         if (!work.mkdirs()) throw new IOException("Не удалось создать каталог сборки");
         File source = new File(work, "MainActivity.java");
@@ -43,15 +52,23 @@ final class LocalApkBuilder {
         File dex = new File(work, "dex");
         classes.mkdirs(); dex.mkdirs();
         write(source, activitySource(c).getBytes(StandardCharsets.UTF_8));
+        log(logger, "[2/7] Подготовка исходника WebView и Android SDK…");
 
         File androidJar = new File(context.getCacheDir(), "android-36.jar");
         if (!androidJar.isFile()) {
             try (InputStream in = context.getAssets().open("android-36.jar");
                  OutputStream out = new FileOutputStream(androidJar)) { copy(in, out); }
         }
+        log(logger, "Android platform: " + androidJar.length() + " bytes");
+        log(logger, "[3/7] Компиляция Java (ECJ)…");
+        long stage = System.currentTimeMillis();
         String compilerOutput = compile(source, classes, androidJar);
+        log(logger, "ECJ завершил компиляцию за " + (System.currentTimeMillis()-stage) + " мс");
+        log(logger, compilerOutput.trim().isEmpty() ? "ECJ: ошибок и предупреждений нет." : "ECJ output:\\n" + compilerOutput.trim());
         File classFile = new File(classes, c.packageName.replace('.', File.separatorChar) + File.separator + "MainActivity.class");
         if (!classFile.isFile()) throw new IOException("ECJ не создал MainActivity.class. " + compilerOutput);
+        log(logger, "[4/7] Преобразование class-файлов в DEX (D8)…");
+        stage = System.currentTimeMillis();
         D8Command command = D8Command.builder()
                 .addProgramFiles(classFile.toPath())
                 // Android framework classes are provided by the platform, not
@@ -61,9 +78,13 @@ final class LocalApkBuilder {
                 .setOutput(dex.toPath(), OutputMode.DexIndexed)
                 .build();
         D8.run(command);
+        log(logger, "D8 завершил работу за " + (System.currentTimeMillis()-stage) + " мс");
         File classesDex = new File(dex, "classes.dex");
         if (!classesDex.isFile()) throw new IOException("D8 не создал classes.dex");
 
+        log(logger, "classes.dex: " + classesDex.length() + " bytes");
+        log(logger, "[5/7] Упаковка AndroidManifest.xml, DEX и assets…");
+        stage = System.currentTimeMillis();
         File unsigned = new File(work, "unsigned.apk");
         try (ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(unsigned)))) {
             put(zip, "AndroidManifest.xml", BinaryManifestWriter.create(c));
@@ -71,8 +92,21 @@ final class LocalApkBuilder {
             if (c.html != null) put(zip, "assets/index.html", c.html);
             else put(zip, "assets/start-url.txt", c.sourceUrl.getBytes(StandardCharsets.UTF_8));
         }
+        log(logger, "Архив создан за " + (System.currentTimeMillis()-stage) + " мс; размер " + unsigned.length() + " bytes");
         File output = new File(context.getCacheDir(), safe(c.appName) + "-" + System.currentTimeMillis() + ".apk");
+        log(logger, "[6/7] Подписание APK (v1 + v2)…");
+        stage = System.currentTimeMillis();
         sign(unsigned, output, c.minSdk);
+        log(logger, "Подписание завершено за " + (System.currentTimeMillis()-stage) + " мс");
+        log(logger, "[7/7] Проверка подписи и структуры APK…");
+        ApkVerifier.Result verification = new ApkVerifier.Builder(output).build().verify();
+        if (!verification.isVerified()) {
+            StringBuilder errors = new StringBuilder();
+            for (Object error : verification.getErrors()) errors.append(error).append('\\n');
+            throw new IOException("Проверка APK не пройдена:\\n" + errors);
+        }
+        log(logger, "Проверка APK пройдена. Итоговый размер: " + output.length() + " bytes");
+        log(logger, "ГОТОВО за " + (System.currentTimeMillis()-totalStarted) + " мс");
         deleteTree(work);
         return output;
     }
