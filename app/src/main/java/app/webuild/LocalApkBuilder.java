@@ -54,6 +54,9 @@ final class LocalApkBuilder {
         if (!classFile.isFile()) throw new IOException("ECJ не создал MainActivity.class. " + compilerOutput);
         D8Command command = D8Command.builder()
                 .addProgramFiles(classFile.toPath())
+                // Android framework classes are provided by the platform, not
+                // emitted into the generated application's DEX.
+                .addLibraryFiles(androidJar.toPath())
                 .setMinApiLevel(c.minSdk)
                 .setOutput(dex.toPath(), OutputMode.DexIndexed)
                 .build();
