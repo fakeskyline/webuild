@@ -19,7 +19,7 @@ import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
     private static final int REQ_HTML=11, REQ_STORAGE=13, REQ_SPLASH=12;
-    private static final int BG=0xFF080B08, SURFACE=0xFF111811, TEXT=0xFFDCE8D8, MUTED=0xFF81917F, ACCENT=0xFF9BE28F;
+    private static final int BG=0xFF000000, SURFACE=0xFF080D08, TEXT=0xFFDCE8D8, MUTED=0xFF81917F, ACCENT=0xFF9BE28F;
     private EditText url,name,pkg,versionName,versionCode;
     private Spinner minSdk,targetSdk,virtualSize,orientation;
     private TextView source,status,buildLog;
@@ -60,7 +60,7 @@ public class MainActivity extends Activity {
         minSdk=spinner();root.addView(minSdk);
         root.addView(text("Целевая версия Android",13,MUTED,false));
         targetSdk=spinner();root.addView(targetSdk);
-        minSdk.setSelection(0);targetSdk.setSelection(10);
+        minSdk.setSelection(0);targetSdk.setSelection(10);virtualSize.setSelection(1);
         root.addView(label("ЭКРАН ПРИЛОЖЕНИЯ"));
         root.addView(text("Фиксированный виртуальный размер",13,MUTED,false));
         virtualSize=optionsSpinner(new String[]{"720 × 1280","1080 × 1920","1440 × 2560","1280 × 720","1920 × 1080"});
