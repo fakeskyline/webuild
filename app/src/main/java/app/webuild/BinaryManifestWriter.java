@@ -67,7 +67,7 @@ final class BinaryManifestWriter {
             values[i]=a.value==null?NO_INDEX:s(a.value);
         }
         node(0x0102,36+list.size()*20,o->{
-            u32(o,NO_INDEX);u32(o,NO_INDEX);u32(o,NO_INDEX);u32(o,nameIndex);
+            u32(o,NO_INDEX);u32(o,nameIndex);
             u16(o,20);u16(o,20);u16(o,list.size());u16(o,0);u16(o,0);u16(o,0);
             for(int i=0;i<list.size();i++){
                 A a=list.get(i);u32(o,ns[i]);u32(o,names[i]);u32(o,values[i]);
