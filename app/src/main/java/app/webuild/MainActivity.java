@@ -111,12 +111,50 @@ public class MainActivity extends Activity {
         LocalApkBuilder.Config c=new LocalApkBuilder.Config();c.appName=appName;c.packageName=packageName;c.versionName=ver;c.versionCode=vc;c.minSdk=min;c.targetSdk=target;c.sourceUrl=urlValue;c.html=html==null?null:html.clone();
         ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(pkg.getWindowToken(),0);
         status.setText("Компиляция Java → DEX → APK…");
-        worker.execute(()->{try{
-            File out=new LocalApkBuilder(this).build(c);readyApk=out;
-            runOnUiThread(()->{status.setText("APK собран на устройстве · выбери место сохранения");Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("application/vnd.android.package-archive");i.putExtra(Intent.EXTRA_TITLE,safe(appName)+".apk");startActivityForResult(i,REQ_SAVE);});
-        }catch(Exception e){runOnUiThread(()->showError(e));}});
+        worker.execute(()->{
+            try {
+                File out=new LocalApkBuilder(this).build(c);
+                readyApk=out;
+                runOnUiThread(()->{
+                    status.setText("APK собран на устройстве · выбери место сохранения");
+                    Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("application/vnd.android.package-archive");
+                    i.putExtra(Intent.EXTRA_TITLE,safe(appName)+".apk");
+                    startActivityForResult(i,REQ_SAVE);
+                });
+            } catch (Throwable error) {
+                // ECJ on Android can fail during class initialization with a
+                // LinkageError. Catching Exception does not catch that family,
+                // so it used to escape the worker and terminate the app.
+                if (error instanceof VirtualMachineError) throw (VirtualMachineError) error;
+                if (error instanceof ThreadDeath) throw (ThreadDeath) error;
+                runOnUiThread(()->showError(error));
+            }
+        });
     }
     private String safe(String s){return s.replaceAll("[^A-Za-z0-9._-]","_");}
-    private void showError(Exception e){String m=e.getMessage();status.setText("Ошибка сборки: "+(m==null?e.getClass().getSimpleName():m));}
+    private void showError(Throwable error) {
+        StringWriter trace = new StringWriter();
+        error.printStackTrace(new PrintWriter(trace));
+        String details = trace.toString();
+        Throwable root = error;
+        while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+        String message = root.getClass().getSimpleName()
+                + (root.getMessage() == null ? "" : ": " + root.getMessage());
+        status.setText("Сборка остановлена: " + message + " · нажми для подробностей");
+        status.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Диагностика webuild")
+                .setMessage(details)
+                .setPositiveButton("Закрыть", null)
+                .setNeutralButton("Копировать", (dialog, which) -> {
+                    ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    if (clipboard != null) clipboard.setPrimaryClip(ClipData.newPlainText("webuild error", details));
+                })
+                .show());
+        try (FileOutputStream out = new FileOutputStream(new File(getFilesDir(), "last-build-error.txt"))) {
+            out.write(details.getBytes("UTF-8"));
+        } catch (IOException ignored) { }
+    }
     @Override protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
 }
