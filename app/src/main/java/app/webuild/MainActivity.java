@@ -11,12 +11,17 @@ import android.view.*;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
 import android.content.res.ColorStateList;
-import android.util.Base64;
 import com.android.apksig.ApkSigner;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
-import java.security.cert.Certificate;\nimport java.security.cert.X509Certificate;
+import java.security.KeyStore;
+import java.security.spec.AlgorithmParameterSpec;
+import java.math.BigInteger;
+import java.security.cert.X509Certificate;
+import javax.security.auth.x500.X500Principal;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
 import java.security.cert.CertificateFactory;
 import java.util.*;
 import java.util.concurrent.*;
@@ -31,8 +36,7 @@ public class MainActivity extends Activity {
     private File readyApk;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
 
-    private static final String PRIVATE_KEY="MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQDCpLdlBhwYYEMv2RJrrntjd7cIHoWoyFpUw5tI3/W4qTu0Kl+jIVHxHAo/Vy9Y5Dx5MYVi4tmybT9ZhQ2PA4ufIOH/x99oOIKaNm6wOe16OkXXT/xTfEVDq1BYWSa5iUP367gvJHj7SSdwSjXWkBeOzDqZCFNPxcq1gwi/pTu6XYcsgSGRk7C48pBbMeU8AYW5hDtDF7o16e8Dn5s0Nm2KwJ9suQ+X8swDqWTDINtJtlxLXnjH44ovogtFO7Cd/4zb6BDefs4GmriozuelFMjGWctwY0aMRbkHk4VabnxZqB4KwACoyDWJL4wALIPdZ1uDuhlKN2n0EeLteLL8Nqd7AgMBAAECggEABAr15L+B4CfrsyZnUAtaUY79Oni3dbdqhxUwGxjkIHRFOg5EKomnaF+Blm/ZYN1UXvPeUeK2zJJyyIlyWpppNAsoH0ZB6p5NIrIKSG59xL8D7PyLdQLSugVoljgYjTlcyxdWhp08RprLJlKFAMDvst92b5LUGrWR9m4B6I6Uz1P6ABZwS51mbBJfq1LJfVXo+9A/jBbcxH0LDNpvvTxMSbIYyeE9HE/Zvt9obkqjYsjQPKsIAJDB8poR6EVNjp06AAMjF95P0XSxYNpx5dUzAifJijFkCdUwyyeDI3bMUkuwe3raieTF6lZ6NijZxaUTtpk5t3/+IGwkYJ+qUzCS2QKBgQD+Kvy4cWA/yDWe7eid dyYSkYitPJOGFGGtSO8bML6sPQda5GQSEd1xhWIKm1CRdz4L7hNxhJaHjZUuhUephH0KGOiL6lWXr3PW1VF2Ib88W5/kFBOxOHk8Iws2nk/yo6PTAGYGoPRU+G8o47DEj3bOqQjyQn2srZ0ng03YgoxswKBgQDEC+OwF+gJebSN8iVNC8J8+qHfqvz8Wtel uQIGtFy0FJLNfc3BgSEN+q7PI09cDbgmlHB4CTSWJU0VEWPTk4HxEHJ8h8bdo7cBK3OO45LccWk4it4npps7luGksB1aGhHYjf0bksPMjiJBRzMBKgbfWGP0mUvIKnCF+T5bUzB/GQKBgQC9fZcEe6JiawVvA7gVDauY1F+tqCfkInXgFywMfX7qMmW1Yekp f5cWHCQZbGggrK1da1ZgxXcRMM0YxdLREsb33NTLKfV5qxCf81vTwuaA1g6nlBQLZcV0RdJ77jXPVViLhQL7P2lfOsZlORtKW+M5+rI867k972cP8nWwAKvQ+QKBgBv1HhlEr4B6bLc5avxbyvaLv33oIn/SbKJjidhu7DF6JZ1MbYVE5vPZZgiAHpcgFbzauldD6M3or99rRXMsvAEmuUztB/0flb+C9M3RwmXRfpHjq963sbeDwtX7j5QD17usNAY0nduUAWqRvsJRvf0n28lL+zSmaLmSW8QmTuoxAoGBAN687RAVaWsnROR12r0fIoFVuSN5pezKOps4J4dQ5vyCCjVLVKLHEjXI+a1yNUTN1g4UKaTVNfixx7d5lYilbH1Eb3lqyk3qj5/vCKPjoUhufyibNpGhRA0l5ygAA7vc6a68jK6k96wvZtWJke6VDg+IQZzwWVUvqFJqURcqfKjm";
-    private static final String CERT="MIIDITCCAgmgAwIBAgIUC7LNphYUq58JJZqnVKXyoTtL8sUwDQYJKoZIhvcNAQELBQAwHzEdMBsGA1UEAwwUd2VidWlsZCBsb2NhbCBzaWduZXIwIBcNMjYxMjEwMDkxNzA5WhgPMjEyNjExMTYwOTE3MDlaMB8xHTAbBgNVBAMMFHdlYnVpbGQgbG9jYWwgc2lnbmVyMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwqS3ZQYcGGBDL9kSa657Y3e3CB6FqMhaVMObSN/1uKk7tCpfoyFR8RwKP1cvWOQ8eTGFYuLZsm0/WYUNjwOLnyDh/8ffaDiCmjZusDntejpF10/8U3xFQ6tQWFkmuYlD9+u4LyR4+0kncEo11pAXjsw6mQhTT8XKtYMIv6U7ul2HLIEhkZOwuPKQWzHlPAGFuYQ7Qxe6NenvA5+bNDZtisCfbLkPl/LMA6lkwyDbSbZcS154x+OKL6ILRTuwnf+M2+gQ3n7OBpq4qM7npRTIxlnLcGNGjEW5B5OFWm58WageCsAAqMg1iS+MACyD3Wdbg7oZSjdp9BHi7Xiy/DanewIDAQABo1MwUTAdBgNVHQ4EFgQUjKnUuL2lSSbWVRIy6GLCUTqHDnswHwYDVR0jBBgwFoAUjKnUuL2lSSbWVRIy6GLCUTqHDnswDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEAtHcq+SZgbver6dKq9jKuA1ycuGyzG/WJqylpOdDQGybgJTbE8ZxLQ1nDK6OGKrZeQukDZuvnUXrkP4+fPVglzI1lSxrkbLtcXRhB/gxhP7uJJ7F45kcsNbj6VNUQ3bC0TiDAFTXeOlucSgx4iydc5o0yLpOWCU//aEyIi4pYG2ib/piScML0yCpa3PUKQYfpShLcHMg/vmnsk5bf00eUW8Y8FYZFM6rwdq6TpFLn4gR/89IOY7ImvP+oQr847WsEbshOipEI/+Zt+hwRH8CiWuMMJhCWOS1n3rtG2+FU5XuJJCO2isO73Qk/EdiIC77zLiO+yz6GqiXMbgnSQDhIuw==";
+
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
@@ -94,14 +98,30 @@ public class MainActivity extends Activity {
             ZipEntry entry;while((entry=zin.getNextEntry())!=null){String n=entry.getName();if(n.equals("META-INF/MANIFEST.MF")||n.startsWith("META-INF/"))continue;
                 ZipEntry ne=new ZipEntry(n);zout.putNextEntry(ne);
                 if(n.equals("AndroidManifest.xml")){byte[] raw=readAll(zin);byte[] changed=BinaryManifest.replace(raw,packageName,appName);zout.write(changed);}
-                else if(n.equals("resources.arsc")){zout.write(BinaryManifest.replaceResourcePackage(readAll(zin),packageName));}\n                else if(n.equals("assets/index.html")){if(page!=null)zout.write(page);else zout.write("<!doctype html><html><head><meta charset=\"utf-8\"></head><body></body></html>".getBytes(StandardCharsets.UTF_8));}
+                else if(n.equals("resources.arsc")){zout.write(BinaryManifest.replaceResourcePackage(readAll(zin),packageName));}
+                else if(n.equals("assets/index.html")){if(page!=null)zout.write(page);else zout.write("<!doctype html><html><head><meta charset=\"utf-8\"></head><body></body></html>".getBytes(StandardCharsets.UTF_8));}
                 else if(n.equals("assets/start-url.txt")){if(page==null)zout.write(site.getBytes(StandardCharsets.UTF_8));}
                 else copy(zin,zout);
                 zout.closeEntry();zin.closeEntry();
             }
         }
-        PrivateKey key=KeyFactory.getInstance("RSA").generatePrivate(new java.security.spec.PKCS8EncodedKeySpec(Base64.decode(PRIVATE_KEY,Base64.DEFAULT)));
-        X509Certificate cert=(X509Certificate)CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(Base64.decode(CERT,Base64.DEFAULT)));
+        KeyStore store=KeyStore.getInstance("AndroidKeyStore"); store.load(null);
+        String alias="webuild-local-apk-signing";
+        if(!store.containsAlias(alias)) {
+            KeyPairGenerator generator=KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA,"AndroidKeyStore");
+            KeyGenParameterSpec spec=new KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_SIGN)
+                .setKeySize(2048)
+                .setDigests(KeyProperties.DIGEST_SHA256,KeyProperties.DIGEST_SHA512)
+                .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1)
+                .setCertificateSubject(new X500Principal("CN=webuild local signer"))
+                .setCertificateSerialNumber(BigInteger.ONE)
+                .setCertificateNotBefore(new Date(System.currentTimeMillis()-86400000L))
+                .setCertificateNotAfter(new Date(System.currentTimeMillis()+315360000000L))
+                .build();
+            generator.initialize(spec); generator.generateKeyPair();
+        }
+        PrivateKey key=(PrivateKey)store.getKey(alias,null);
+        X509Certificate cert=(X509Certificate)store.getCertificate(alias);
         ApkSigner.SignerConfig signer=new ApkSigner.SignerConfig.Builder("webuild-local",key,Collections.singletonList(cert)).build();
         new ApkSigner.Builder(Collections.singletonList(signer)).setInputApk(unsigned).setOutputApk(output).setMinSdkVersion(26).setV1SigningEnabled(true).setV2SigningEnabled(true).build().sign();
         unsigned.delete();template.delete();
