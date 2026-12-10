@@ -165,7 +165,7 @@ final class LocalApkBuilder {
           "public final class MainActivity extends Activity { private WebView web; private FrameLayout root; private View splash;\n"+
           "public void onCreate(Bundle b){super.onCreate(b);setRequestedOrientation("+ (c.orientation==1?"ActivityInfo.SCREEN_ORIENTATION_PORTRAIT":c.orientation==2?"ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE":"ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED") +");"+
           "root=new FrameLayout(this);root.setBackgroundColor(Color.BLACK);web=new WebView(this);web.setBackgroundColor(Color.WHITE);"+
-          "FrameLayout.LayoutParams wp=new FrameLayout.LayoutParams("+c.virtualWidth+","+c.virtualHeight,Gravity.TOP|Gravity.LEFT);root.addView(web,wp);"+
+          "FrameLayout.LayoutParams wp=new FrameLayout.LayoutParams("+c.virtualWidth+","+c.virtualHeight+",Gravity.TOP|Gravity.LEFT);root.addView(web,wp);"+
           "root.getViewTreeObserver().addOnGlobalLayoutListener(()->{int w=root.getWidth(),h=root.getHeight();if(w>0&&h>0){float scale=Math.min((float)w/"+c.virtualWidth+",(float)h/"+c.virtualHeight+");web.setPivotX(0);web.setPivotY(0);web.setScaleX(scale);web.setScaleY(scale);web.setTranslationX((w-"+c.virtualWidth+"*scale)/2f);web.setTranslationY((h-"+c.virtualHeight+"*scale)/2f);}});"+
           "web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);web.getSettings().setUseWideViewPort(true);web.getSettings().setLoadWithOverviewMode(false);"+
           "web.setWebChromeClient(new WebChromeClient());web.setWebViewClient(new WebViewClient(){public void onPageFinished(WebView v,String u){hideSplash();}public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){hideSplash();}});setContentView(root);"+
