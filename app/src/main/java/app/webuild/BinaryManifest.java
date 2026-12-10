@@ -26,6 +26,24 @@ final class BinaryManifest {
     private static void writeLen16(ByteArrayOutputStream o, int n) {
         if (n>0x7fff) { put16(o,((n>>>16)&0x7fff)|0x8000); put16(o,n&0xffff); } else put16(o,n);
     }
+    static byte[] replaceResourcePackage(byte[] table, String packageName) throws IOException {
+        if (packageName.length()>127) throw new IOException("Package ID is too long");
+        if (table.length<12 || u16(table,0)!=2) return table;
+        byte[] out=table.clone();
+        for(int p=8;p+8<=out.length;) {
+            int type=u16(out,p), header=u16(out,p+2), size=(int)u32(out,p+4);
+            if(size<8 || p+size>out.length) throw new IOException("Corrupt resources.arsc");
+            if(type==0x0200 && header>=288 && p+header<=out.length) {
+                int start=p+12;
+                for(int i=0;i<256;i++) out[start+i]=0;
+                byte[] name=packageName.getBytes(StandardCharsets.UTF_16LE);
+                System.arraycopy(name,0,out,start,name.length);
+            }
+            p+=size;
+        }
+        return out;
+    }
+
     static byte[] replace(byte[] xml, String packageName, String label) throws IOException {
         if (xml.length<8 || u16(xml,0)!=3) throw new IOException("Invalid AndroidManifest.xml");
         int pool=-1, poolSize=0;
