@@ -10,14 +10,14 @@ android {
         versionName '3.0'
     }
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
     }
 }
 dependencies {
     implementation 'com.android.tools.build:apksig:8.7.3'
     implementation 'com.android.tools:r8:8.7.18'
-    implementation 'org.eclipse.jdt:ecj:3.40.0'
+    implementation 'org.eclipse.jdt:ecj:3.38.0'
 }
 def embeddedPlatform = layout.projectDirectory.file('src/main/assets/android-36.jar')
 tasks.register('prepareEmbeddedPlatform') {
