@@ -18,7 +18,9 @@ public class MainActivity extends Activity {
     private static final int BG=0xFF111318, SURFACE=0xFF20242B, TEXT=0xFFE2E2E9, MUTED=0xFFAEB3BE, ACCENT=0xFFD0BCFF;
     private EditText url,name,pkg,versionName,versionCode;
     private Spinner minSdk,targetSdk;
-    private TextView source,status;
+    private TextView source,status,buildLog;
+    private Button buildButton;
+    private ProgressBar buildProgress;
     private byte[] html;
     private File readyApk;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -59,9 +61,18 @@ public class MainActivity extends Activity {
 
         TextView note=text("Java-код WebView-приложения компилируется в DEX на телефоне. Каждый результат получает собственный манифест, Package ID, версии и подпись. Для HTML-файла сейчас используется один автономный документ.",12,MUTED,false);
         LinearLayout.LayoutParams np=lp();np.topMargin=dp(8);np.bottomMargin=dp(18);root.addView(note,np);
-        Button build=button("Собрать APK");root.addView(build);build.setOnClickListener(v->startBuild());
-        status=text("Сборка выполняется локально. GitHub Actions нужен только для сборки самого webuild.",12,MUTED,false);
+        buildButton=button("Собрать APK");root.addView(buildButton);buildButton.setOnClickListener(v->startBuild());
+        buildProgress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        buildProgress.setIndeterminate(true);buildProgress.setVisibility(View.GONE);
+        LinearLayout.LayoutParams progressLp=lp();progressLp.topMargin=dp(12);root.addView(buildProgress,progressLp);
+        status=text("Сборка выполняется локально. Этапы и вывод компилятора появятся ниже.",12,MUTED,false);
         LinearLayout.LayoutParams st=lp();st.topMargin=dp(14);root.addView(status,st);
+        root.addView(label("ЛОГ СБОРКИ"));
+        buildLog=text("Ожидание запуска сборки…",12,0xFFC7CBD4,false);
+        buildLog.setTypeface(Typeface.MONOSPACE);buildLog.setTextIsSelectable(true);
+        buildLog.setPadding(dp(12),dp(12),dp(12),dp(12));
+        GradientDrawable logBg=new GradientDrawable();logBg.setColor(0xFF090B0F);logBg.setCornerRadius(dp(14));buildLog.setBackground(logBg);
+        root.addView(buildLog,lp());
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(root);setContentView(scroll);
     }
 
@@ -110,13 +121,17 @@ public class MainActivity extends Activity {
         if(html==null&&(urlValue.isEmpty()||!urlValue.matches("https://[^\\s]+"))){url.setError("Укажи HTTPS URL или выбери HTML");return;}
         LocalApkBuilder.Config c=new LocalApkBuilder.Config();c.appName=appName;c.packageName=packageName;c.versionName=ver;c.versionCode=vc;c.minSdk=min;c.targetSdk=target;c.sourceUrl=urlValue;c.html=html==null?null:html.clone();
         ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(pkg.getWindowToken(),0);
-        status.setText("Компиляция Java → DEX → APK…");
+        buildLog.setText("");
+        appendBuildLog("Запуск локальной сборки для " + c.appName);
+        buildButton.setEnabled(false);buildButton.setAlpha(0.55f);buildProgress.setVisibility(View.VISIBLE);
+        status.setText("Выполняется сборка на устройстве…");
         worker.execute(()->{
             try {
-                File out=new LocalApkBuilder(this).build(c);
+                File out=new LocalApkBuilder(this).build(c, line -> appendBuildLog(line));
                 readyApk=out;
                 runOnUiThread(()->{
-                    status.setText("APK собран на устройстве · выбери место сохранения");
+                    status.setText("APK собран и прошёл проверку · выбери место сохранения");
+                    buildButton.setEnabled(true);buildButton.setAlpha(1f);buildProgress.setVisibility(View.GONE);
                     Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);
                     i.addCategory(Intent.CATEGORY_OPENABLE);
                     i.setType("application/vnd.android.package-archive");
@@ -129,8 +144,14 @@ public class MainActivity extends Activity {
                 // so it used to escape the worker and terminate the app.
                 if (error instanceof VirtualMachineError) throw (VirtualMachineError) error;
                 if (error instanceof ThreadDeath) throw (ThreadDeath) error;
-                runOnUiThread(()->showError(error));
+                runOnUiThread(()->{buildButton.setEnabled(true);buildButton.setAlpha(1f);buildProgress.setVisibility(View.GONE);appendBuildLog("ОШИБКА: " + error.toString());showError(error);});
             }
+        });
+    }
+    private void appendBuildLog(String line) {
+        runOnUiThread(() -> {
+            if (buildLog == null) return;
+            buildLog.append(line + "\\n");
         });
     }
     private String safe(String s){return s.replaceAll("[^A-Za-z0-9._-]","_");}
