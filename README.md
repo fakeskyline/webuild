@@ -1,12 +1,19 @@
-webuild
-======
+# webuild
 
-Android APK builder for local HTML files and HTTPS websites.
+Android website-to-APK builder with on-device packaging.
 
-1. Download the webuild-builder artifact from the Build webuild builder workflow.
-2. Enter an app name and Android package ID.
-3. Paste an HTTPS URL or select an HTML file (maximum 45 KB).
-4. Create a fine-grained GitHub token for this repository with Actions: Read and write permission.
-5. Tap Build APK. Download website-apk from the Build website APK workflow run.
+## How it works
+- The Builder APK contains a separately compiled WebView template APK.
+- At runtime, webuild copies that template, replaces its binary Android manifest and website assets, then signs the resulting APK locally.
+- No GitHub token, GitHub Actions dispatch, upload, or remote build service is used when creating website APKs.
+- GitHub Actions is used only to compile and distribute the webuild Builder application itself.
 
-The generated app is a Java Android WebView application with a large fixed webuild watermark at the bottom. URL-based apps need internet access; selected HTML is bundled into the APK. The builder keeps the token in memory only. Revoke the token in GitHub when no longer needed.
+## Requirements and limitations
+- Android 8.0 (API 26) or newer.
+- The output is a sideloadable APK signed with webuild's embedded local signing key. It is not suitable for Google Play publishing.
+- A selected HTML file is bundled locally. A single-file HTML document is supported; linked local files (CSS, JavaScript, images) are not imported automatically.
+- HTTPS websites are loaded in the generated WebView app and therefore require internet access.
+- The local HTML input limit is 20 MB.
+
+## Build
+Run `gradle assembleDebug`. The build first compiles the WebView template and embeds it into the Builder APK.
