@@ -107,11 +107,6 @@ public class MainActivity extends Activity {
                 byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){out.write(b,0,n);if(out.size()>20*1024*1024)throw new IOException("HTML превышает 20 МБ");}
                 html=out.toByteArray();url.setText("");source.setText("HTML выбран · "+html.length+" байт");
             }catch(Exception e){showError(e);}
-        }else if(request==REQ_SAVE&&readyApk!=null){
-            try(InputStream in=new FileInputStream(readyApk);OutputStream out=getContentResolver().openOutputStream(data.getData())){
-                byte[] b=new byte[16384];int n;while((n=in.read(b))!=-1)out.write(b,0,n);
-                status.setText("APK сохранён · можно устанавливать");
-            }catch(Exception e){showError(e);}
         }
     }
 
