@@ -30,7 +30,7 @@ final class BinaryManifest {
         if (packageName.length()>127) throw new IOException("Package ID is too long");
         if (table.length<12 || u16(table,0)!=2) return table;
         byte[] out=table.clone();
-        for(int p=8;p+8<=out.length;) {
+        for(int p=u16(out,2);p+8<=out.length;) {
             int type=u16(out,p), header=u16(out,p+2), size=(int)u32(out,p+4);
             if(size<8 || p+size>out.length) throw new IOException("Corrupt resources.arsc");
             if(type==0x0200 && header>=288 && p+header<=out.length) {
