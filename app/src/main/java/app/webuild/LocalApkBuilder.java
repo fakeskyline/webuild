@@ -88,17 +88,22 @@ final class LocalApkBuilder {
         File classJar=new File(root,"project-classes.jar");jarClasses(classes,classJar);
         D8Command command=D8Command.builder().addProgramFiles(classJar.toPath())
                 .addLibraryFiles(androidJar.toPath()).setMinApiLevel(c.minSdk)
-                .setOutput(dexBuilder.toPath(),OutputMode.DexIndexed).build();
+                .setOutput(dexBuilder.toPath(),OutputMode.DexFilePerClassFile).setIntermediate(true).build();
         D8.run(command);
-        File builtDex=new File(dexBuilder,"classes.dex");
-        if(!builtDex.isFile())throw new IOException("D8 did not produce classes.dex");
-        info(logger,":app:dexBuilder","D8 produced classes.dex ("+builtDex.length()+" bytes).");
+        List<File> intermediateDex=new ArrayList<>();collectFiles(dexBuilder,".dex",intermediateDex);
+        if(intermediateDex.isEmpty())throw new IOException("D8 did not produce intermediate DEX files");
+        info(logger,":app:dexBuilder","D8 archived "+intermediateDex.size()+" class DEX file(s).");
         taskEnd(logger,":app:dexBuilder",stage);
 
         stage=System.currentTimeMillis();
         taskStart(logger,":app:mergeProjectDex");
-        copyFile(builtDex,new File(projectDex,"classes.dex"));
-        info(logger,":app:mergeProjectDex","Merged project DEX: classes.dex.");
+        D8Command merge=D8Command.builder().addProgramFiles(toPaths(intermediateDex))
+                .addLibraryFiles(androidJar.toPath()).setMinApiLevel(c.minSdk)
+                .setOutput(projectDex.toPath(),OutputMode.DexIndexed).build();
+        D8.run(merge);
+        File builtDex=new File(projectDex,"classes.dex");
+        if(!builtDex.isFile())throw new IOException("Project DEX merge did not produce classes.dex");
+        info(logger,":app:mergeProjectDex","Merged "+intermediateDex.size()+" intermediate class DEX file(s) into classes.dex.");
         taskEnd(logger,":app:mergeProjectDex",stage);
 
         taskStart(logger,":app:mergeLibDex");
@@ -151,15 +156,15 @@ final class LocalApkBuilder {
         return sw.toString();
     }
     private String activitySource(Config c){
-        return "package "+c.packageName+";\\n"+
-          "import android.app.Activity;import android.os.Bundle;import android.webkit.*;\\n"+
+        return "package "+c.packageName+";\n"+
+          "import android.app.Activity;import android.os.Bundle;import android.webkit.*;\n"+
           "public final class MainActivity extends Activity { private WebView web;\\n"+
           "public void onCreate(Bundle b){super.onCreate(b);web=new WebView(this);web.setWebViewClient(new WebViewClient());web.setWebChromeClient(new WebChromeClient());web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);setContentView(web);"+
           (c.html!=null?"web.loadUrl(\"file:///android_asset/index.html\");":"web.loadUrl(\""+javaString(c.sourceUrl)+"\");")+
           "} public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}}";
     }
     private String manifestXml(Config c){
-        return "<?xml version=\"1.0\" encoding=\"utf-8\"?>\\n"+
+        return "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"+
           "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" package=\""+xml(c.packageName)+"\">"+
           "<uses-sdk android:minSdkVersion=\""+c.minSdk+"\" android:targetSdkVersion=\""+c.targetSdk+"\"/>"+
           "<uses-permission android:name=\"android.permission.INTERNET\"/>"+
@@ -201,6 +206,7 @@ final class LocalApkBuilder {
     private static void jarClasses(File dir,File jar)throws IOException{
         try(ZipOutputStream z=new ZipOutputStream(new FileOutputStream(jar))){List<File> files=new ArrayList<>();collectFiles(dir,".class",files);for(File f:files){String n=dir.toPath().relativize(f.toPath()).toString().replace(File.separatorChar,'/');z.putNextEntry(new ZipEntry(n));try(InputStream in=new FileInputStream(f)){copy(in,z);}z.closeEntry();}}
     }
+    private static java.nio.file.Path[] toPaths(List<File> files){java.nio.file.Path[] paths=new java.nio.file.Path[files.size()];for(int i=0;i<files.size();i++)paths[i]=files.get(i).toPath();return paths;}
     private static void collectFiles(File dir,String suffix,List<File> out){File[] list=dir.listFiles();if(list==null)return;for(File f:list){if(f.isDirectory())collectFiles(f,suffix,out);else if(f.getName().endsWith(suffix))out.add(f);}}
     private static void collectAllFiles(File dir,List<File> out){File[] list=dir.listFiles();if(list==null)return;for(File f:list){if(f.isDirectory())collectAllFiles(f,out);else out.add(f);}}
     private static void putFile(ZipOutputStream z,String name,File file)throws IOException{z.putNextEntry(new ZipEntry(name));try(InputStream in=new FileInputStream(file)){copy(in,z);}z.closeEntry();}
