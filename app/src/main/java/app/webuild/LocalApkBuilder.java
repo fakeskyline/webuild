@@ -207,7 +207,7 @@ final class LocalApkBuilder {
                     throw new IOException("Invalid APK: manifest is not compiled binary XML");
             }
             try(InputStream in=zip.getInputStream(dexEntry)){
-                byte[] h=new byte[8];if(in.read(h)!=8||h[0]!='d'||h[1]!='e'||h[2]!='x'||h[3]!='\\n')
+                byte[] h=new byte[8];if(in.read(h)!=8||h[0]!='d'||h[1]!='e'||h[2]!='x'||h[3]!='\n')
                     throw new IOException("Invalid APK: classes.dex has an invalid DEX header");
             }
             if(apk.length()<8192)throw new IOException("APK is unexpectedly small; refusing to report success");
